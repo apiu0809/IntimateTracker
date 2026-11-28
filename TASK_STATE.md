@@ -1,13 +1,13 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照时间：2026-11-28 23:40（Asia/Shanghai）
+> 快照时间：2026-11-29 01:30（Asia/Shanghai）
 > 用途：上下文告急时的交接文件；恢复工作请先读本文件，再读 `prd-v1.1.md`。
 
 ## 1. 任务目标
 
 按 `prd-v1.1.md` 实现 Android App「亲密记录 / Intimate Tracker」（Kotlin + Compose + Room + Hilt）。
 4 个 Sprint 均已于 2026-10-22 交付：**S1 骨架+数据层+字典/伴侣 → S2 记录表单+日历+历史 → S3 统计 9 页签 → S4 同步 v2+应用锁+导出**；
-当前版本 **v1.9.1**（versionCode 58，数据库 v4），2026-11-28 发布（tag `v1.9.1`）：修掉部分 ROM 上「跟随壁纸」完全不生效（§2.17）。上一版 v1.9.0（versionCode 57）同日发布：按 Material 3 Expressive 重构全部 UI 并把壁纸取色升级为主/次/第三三色驱动（§2.16）。65 项 JVM 单测全绿，仪器测试沿用 v1.7.0 的 82 项基线（未新增用例）。上一版 v1.8.2（versionCode 56）2026-10-30 发布，修掉日历筛选图例方块与下方选项脱节（§2.15）；v1.8.1（versionCode 55）2026-10-25 发布，修的是字典拖动的直角投影（§2.14）。
+当前版本 **v1.10.0**（versionCode 59，数据库 v4），2026-11-29 发布（tag `v1.10.0`）：同步页新增「手动选择备份文件恢复」（§2.18）。上一版 v1.9.1（versionCode 58）2026-11-28 发布：修掉部分 ROM 上「跟随壁纸」完全不生效（§2.17）；v1.9.0（versionCode 57）同日发布：按 Material 3 Expressive 重构全部 UI 并把壁纸取色升级为主/次/第三三色驱动（§2.16）。65 项 JVM 单测全绿，仪器测试沿用 v1.7.0 的 82 项基线（未新增用例）。上一版 v1.8.2（versionCode 56）2026-10-30 发布，修掉日历筛选图例方块与下方选项脱节（§2.15）；v1.8.1（versionCode 55）2026-10-25 发布，修的是字典拖动的直角投影（§2.14）。
 
 已确认的四项产品决策：
 1. 范围裁剪：不做账号体系与增值模块，仅 WebDAV 文件同步
@@ -258,6 +258,27 @@ S4 已交付：WebDAV v2 同步（客户端/合并/设置页/测试）、应用�
 - `SeedScheme.dominantPalette`：LCh 里 24 个色相桶、以彩度为权重投票，跳过 L<12/94 与彩度<8 的像素；主色取票数最高桶，次/第三色再挑与已有色相隔 ≥35° 的桶；彩色像素少于 0.5% 返回 null（灰阶图不硬猜）
 - 验证：5 项新单测（纯红→红、三色图次色隔开、灰阶→null、全透明→null、大面积色胜出）；真机端到端 —— 选红色图片后日志 `图片取色 P=#C81E28`，紧接着整个界面变红（日历/设置/导航全部换色），点「恢复自动」回落
 - 坑：用 adb 点系统照片选择器时，`screencap` 生成的截图会被媒体库索引并排到最前，于是每次都选中了「自己截的图」（日志里能看出解码尺寸 150×333 = 1200×2670 降采样 8 倍）；调试时把截图写到 `/data/local/tmp` 而不是 `/sdcard`
+
+## 2.18 同步页新增「备份文件恢复」：点按=本地、长按=云端（2026-11-29，v1.10.0）
+
+- 需求：以前只能靠 WebDAV 自动拉取恢复，本地已有的备份 zip（导出的、或手动从云端下载的）在应用里没有入口；后来又明确成「点按选本地文件、长按从云端选」。
+- 实现：
+  - `WebDavSettingsScreen`：「从备份文件恢复」区块，入口是一个 `Surface + combinedClickable`（**不能用 OutlinedButton，按钮内部会吞掉长按手势**）
+    - `onClick` → `ActivityResultContracts.OpenDocument(arrayOf("*/*"))`，SAF 选本地文件，不需要存储权限
+    - `onLongClick` → `viewModel.loadRemoteBackups()` + 弹出 `RemoteBackupDialog`
+  - `RemoteBackupDialog`：`LazyColumn` 列出云端备份（`current.zip` 在前 + `history/backup-*.zip` 按日期倒序），带日期与大小；底部「刷新 / 取消」；空/错误/加载三态
+  - `WebDavSettingsViewModel`：`restoreFromFile(uri)`（读流复制到 `cacheDir/restore-pick.zip`，查 `OpenableColumns.DISPLAY_NAME` 做文案，`finally` 删临时文件）、`loadRemoteBackups()`、`restoreFromCloud(backup)`
+  - `SyncManager.listRemoteBackups(config)`：一次 propfind 拿 `current.zip` + `history/` 目录；`restoreFromRemote(config, backup)`：下载到 `cacheDir/sync/restore-remote.zip` → 同一个 `mergeFromArchive`
+  - 全部恢复路径与 `sync()` 共用 `mutex`，内部复用 `mergeFromArchive()`（逐行 LWW + 墓碑），**不清空数据**
+  - `RestoreResult`：`Merged(changed)` / `InvalidArchive` / `Failure`；`BackupArchive.containsDb(file)` 只扫条目名，选错文件立刻提示
+- 验证：
+  - 单测：`containsDb` 四种输入；其它恢复语义由既有同步测试覆盖
+  - 真机（本地）：`pm clear` 后恢复 → 「恢复并合并 12 项」，历史页记录全部回来
+  - 真机（云端）：PC 上起最小 WebDAV 服务（`%TEMP%\dav_server.py`，支持 PROPFIND/GET/PUT/MKCOL/DELETE/MOVE）+ `adb reverse tcp:8765 tcp:8765`，URL 填 `http://127.0.0.1:8765/` → 长按弹出云端列表（current.zip / backup-20261128.zip / backup-20261127.zip）→ 选中恢复成功
+- 踩坑（adb 验证专用）：
+  - `input text` 遇到中文输入法会把 `:` `.` 转成全角（`：` `。`），URL 打不对；临时 `ime disable` 三个输入法、用硬件键盘输入，测完 `ime enable` + `ime set` 还原
+  - `pm clear` 会连带清掉 `SecureStore` 里的 WebDAV 密码（不在备份包里），恢复备份后地址/账号回来了但密码必须重填
+  - 备份包只含数据库 + 照片/头像，**不含**主题偏好（`theme` SharedPreferences）与 WebDAV 密码
 
 ## 3. 剩余事项（2026-10-24 按代码核对后重写）
 > 旧版本节停留在 S1 阶段。核对后确认已落地、可从待办移除的：S2/S3/S4 全部功能、伴侣头像（导入/中心裁切 512px/更换/移除）、
