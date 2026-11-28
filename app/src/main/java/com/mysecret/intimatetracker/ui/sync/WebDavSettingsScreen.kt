@@ -32,6 +32,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -71,9 +72,12 @@ fun WebDavSettingsScreen(
 ) {
     // 恢复文件用 SAF 选：不申请存储权限，系统只把用户选中的这一个文件交给应用。
     val pickRestoreFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.restoreFromFile(uri)
+        if (uri != null) viewModel.requestRestoreFromFile(uri)
     }
     var showRemotePicker by remember { mutableStateOf(false) }
+    var showSweepConfirm by remember { mutableStateOf(false) }
+    val mediaStatus by viewModel.mediaStatus.collectAsStateWithLifecycle()
+
     ScreenScaffold(title = stringResource(R.string.more_webdav), onBack = onBack) { modifier ->
         Column(
             modifier = modifier
@@ -117,20 +121,19 @@ fun WebDavSettingsScreen(
                     shape = CircleShape,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("测试连接")
+                    Text(stringResource(R.string.webdav_test_connection))
                 }
                 Button(
-                    onClick = viewModel::syncNow,
+                    onClick = viewModel::backupNow,
                     enabled = !viewModel.busy && viewModel.url.isNotBlank(),
                     shape = CircleShape,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("立即同步")
+                    Text(stringResource(R.string.webdav_backup_now))
                 }
             }
 
             if (viewModel.busy) {
-                // 同步中：Expressive LoadingIndicator，形状随帧变形
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -150,7 +153,7 @@ fun WebDavSettingsScreen(
             viewModel.lastSyncAt?.let { millis ->
                 val formatted = SimpleDateFormat("M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE).format(Date(millis))
                 Text(
-                    text = "上次同步：$formatted",
+                    text = stringResource(R.string.webdav_last_backup, formatted),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -158,8 +161,47 @@ fun WebDavSettingsScreen(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // 手动恢复：不从 WebDAV 拉，直接把本地备份包（应用导出的 zip、或从云端手动
-            // 下载下来的 current.zip / history 包）交给同步器走同一条合并路径。
+            // 加密：口令只在本机 EncryptedSharedPreferences，备份包内是 AES-GCM 密文。
+            Text(
+                text = stringResource(R.string.webdav_encrypt_section),
+                style = MaterialTheme.typography.titleMediumEmphasized,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.webdav_encrypt_enabled))
+                    Text(
+                        text = stringResource(R.string.webdav_encrypt_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = viewModel.encryptionEnabled,
+                    onCheckedChange = viewModel::updateEncryption,
+                )
+            }
+            OutlinedTextField(
+                value = viewModel.passphrase,
+                onValueChange = viewModel::onPassphraseChange,
+                label = { Text(stringResource(R.string.webdav_passphrase_label)) },
+                supportingText = {
+                    Text(
+                        if (viewModel.encryptionEnabled) {
+                            stringResource(R.string.webdav_passphrase_change_warning)
+                        } else {
+                            stringResource(R.string.webdav_passphrase_hint)
+                        },
+                    )
+                },
+                singleLine = true,
+                shape = MaterialTheme.shapes.large,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // 恢复：整包替换，不合并。点按选本地文件，长按选云端备份。
             Text(
                 text = stringResource(R.string.webdav_restore_section),
                 style = MaterialTheme.typography.titleMediumEmphasized,
@@ -169,8 +211,6 @@ fun WebDavSettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // 同一个入口两种来源：点按 = 本地文件（SAF，无需权限），长按 = 云端备份列表。
-            // 没有用 OutlinedButton，是因为按钮内部会吞掉长按手势。
             Surface(
                 shape = CircleShape,
                 color = Color.Transparent,
@@ -205,6 +245,60 @@ fun WebDavSettingsScreen(
             }
             Text(
                 text = stringResource(R.string.webdav_restore_remote_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Text(
+                text = stringResource(R.string.webdav_maintenance_section),
+                style = MaterialTheme.typography.titleMediumEmphasized,
+            )
+            if (mediaStatus.missing > 0 || mediaStatus.filling) {
+                Text(
+                    text = if (mediaStatus.filling) {
+                        stringResource(R.string.webdav_media_filling, mediaStatus.total)
+                    } else {
+                        stringResource(R.string.webdav_media_missing, mediaStatus.missing)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                viewModel.mediaProgress?.let { (done, total) ->
+                    if (total > 0) {
+                        LinearProgressIndicator(
+                            progress = { done.toFloat() / total },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = viewModel::fillMediaNow,
+                    enabled = !viewModel.mediaBusy && !viewModel.busy,
+                    shape = CircleShape,
+                ) {
+                    Text(stringResource(R.string.webdav_media_fill))
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.webdav_media_none),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            OutlinedButton(
+                onClick = { showSweepConfirm = true },
+                enabled = !viewModel.sweepBusy && !viewModel.busy && viewModel.url.isNotBlank(),
+                shape = CircleShape,
+            ) {
+                if (viewModel.sweepBusy) {
+                    LoadingIndicator(modifier = Modifier.size(18.dp), color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.size(8.dp))
+                }
+                Text(stringResource(R.string.webdav_sweep))
+            }
+            Text(
+                text = stringResource(R.string.webdav_sweep_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -284,7 +378,50 @@ fun WebDavSettingsScreen(
             onRefresh = viewModel::loadRemoteBackups,
             onPick = { backup ->
                 showRemotePicker = false
-                viewModel.restoreFromCloud(backup)
+                viewModel.requestRestoreFromCloud(backup)
+            },
+        )
+    }
+
+    viewModel.pendingRestore?.let { pending ->
+        AlertDialog(
+            onDismissRequest = viewModel::cancelRestore,
+            title = { Text(stringResource(R.string.webdav_restore_confirm_title)) },
+            text = {
+                Text(stringResource(R.string.webdav_restore_confirm_text, pending.label))
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::confirmRestore) {
+                    Text(stringResource(R.string.webdav_restore_confirm_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::cancelRestore) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    if (showSweepConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSweepConfirm = false },
+            title = { Text(stringResource(R.string.webdav_sweep_confirm_title)) },
+            text = { Text(stringResource(R.string.webdav_sweep_confirm_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSweepConfirm = false
+                        viewModel.sweepRemoteNow()
+                    },
+                ) {
+                    Text(stringResource(R.string.webdav_sweep_confirm_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSweepConfirm = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             },
         )
     }

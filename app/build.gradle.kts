@@ -21,8 +21,8 @@ android {
         applicationId = "com.mysecret.intimatetracker"
         minSdk = 26
         targetSdk = 36
-        versionCode = 60
-        versionName = "1.10.1"
+        versionCode = 61
+        versionName = "1.11.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

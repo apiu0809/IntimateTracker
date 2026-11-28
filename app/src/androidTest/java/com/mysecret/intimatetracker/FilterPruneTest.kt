@@ -59,7 +59,7 @@ class FilterPruneTest {
             .build()
         partnerRepository = PartnerRepository(db.partnerDao(), db, SyncTrigger { })
         recordRepository = RecordRepository(db, SyncTrigger { })
-        settingsRepository = SettingsRepository(db.settingsDao())
+        settingsRepository = SettingsRepository(db.settingsDao(), SyncTrigger { })
         photoRepository = PhotoRepository(context, db, SyncTrigger { })
 
         db.partnerDao().upsert(

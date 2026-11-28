@@ -21,18 +21,18 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 自动同步调度：
+ * 自动备份调度：
  * - 周期任务（WorkManager，最低 15 分钟）
- * - 打开 App 时的机会性同步（15 分钟内不重复）
- * - 本地修改后的防抖同步（2 分钟后，15 分钟内不重复）
+ * - 打开 App 时的机会性备份（15 分钟内不重复）
+ * - 本地修改后的防抖备份（2 分钟后，15 分钟内不重复）
  *
- * 所有入口用唯一任务名 + KEEP/UPDATE，配合 SyncManager 内部的 Mutex 避免叠加。
+ * 所有入口用唯一任务名 + KEEP/UPDATE，配合 [BackupManager] 内部的 Mutex 避免叠加。
  */
 @Singleton
 class SyncScheduler @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settings: SettingsDao,
-    private val syncManager: SyncManager,
+    private val backupManager: BackupManager,
 ) : SyncTrigger {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -62,6 +62,16 @@ class SyncScheduler @Inject constructor(
         }
     }
 
+    /** 恢复后补齐缺失照片。只拉缺失文件，失败可重试。 */
+    fun fillMissingMedia() {
+        val request = OneTimeWorkRequestBuilder<MediaFillWorker>()
+            .setConstraints(constraints(wifiOnly = false, chargingOnly = false))
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork(MEDIA_WORK, ExistingWorkPolicy.KEEP, request)
+    }
+
     private suspend fun schedulePeriodicNow(update: Boolean) {
         if (!enabled()) {
             cancelPeriodic()
@@ -81,10 +91,10 @@ class SyncScheduler @Inject constructor(
     }
 
     private suspend fun maybeSyncOnOpenNow() {
-        if (!enabled() || syncManager.isSyncing) return
-        val lastAttempt = settings.get(SyncManager.KEY_LAST_ATTEMPT)?.toLongOrNull() ?: 0L
+        if (!enabled() || backupManager.isBusy) return
+        val lastAttempt = settings.get(BackupManager.KEY_LAST_ATTEMPT)?.toLongOrNull() ?: 0L
         if (System.currentTimeMillis() - lastAttempt < OPEN_THROTTLE_MS) return
-        settings.put(SettingEntity(SyncManager.KEY_LAST_ATTEMPT, System.currentTimeMillis().toString()))
+        settings.put(SettingEntity(BackupManager.KEY_LAST_ATTEMPT, System.currentTimeMillis().toString()))
         val (wifi, charging) = constraintsFromSettings()
         enqueueNow(NOW_WORK, 0L, wifi, charging)
     }
@@ -125,6 +135,7 @@ class SyncScheduler @Inject constructor(
         private const val PERIODIC_WORK = "sync-periodic"
         private const val NOW_WORK = "sync-now"
         private const val DEBOUNCE_WORK = "sync-debounce"
+        private const val MEDIA_WORK = "sync-media-fill"
 
         private const val OPEN_THROTTLE_MS = 15 * 60 * 1000L
         private const val DEBOUNCE_MS = 2 * 60 * 1000L

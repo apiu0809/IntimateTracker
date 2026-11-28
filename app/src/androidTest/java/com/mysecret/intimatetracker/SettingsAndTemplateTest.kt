@@ -8,6 +8,7 @@ import com.mysecret.intimatetracker.data.db.SettingEntity
 import com.mysecret.intimatetracker.data.repo.FormField
 import com.mysecret.intimatetracker.data.repo.SettingsRepository
 import com.mysecret.intimatetracker.data.repo.TemplateRepository
+import com.mysecret.intimatetracker.data.sync.SyncTrigger
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -31,8 +32,8 @@ class SettingsAndTemplateTest {
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        settings = SettingsRepository(db.settingsDao())
-        templates = TemplateRepository(db.templateDao())
+        settings = SettingsRepository(db.settingsDao(), SyncTrigger { })
+        templates = TemplateRepository(db.templateDao(), SyncTrigger { })
     }
 
     @After

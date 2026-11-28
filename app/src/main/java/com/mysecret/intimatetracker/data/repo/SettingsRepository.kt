@@ -3,6 +3,7 @@ package com.mysecret.intimatetracker.data.repo
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.db.SettingsDao
 import com.mysecret.intimatetracker.data.db.SettingEntity
+import com.mysecret.intimatetracker.data.sync.SyncTrigger
 import com.mysecret.intimatetracker.domain.RhythmSettings
 import com.mysecret.intimatetracker.domain.ThemeMode
 import com.mysecret.intimatetracker.domain.ThemePrefs
@@ -34,7 +35,10 @@ enum class FormField(val key: String, val labelRes: Int) {
 }
 
 @Singleton
-class SettingsRepository @Inject constructor(private val dao: SettingsDao) {
+class SettingsRepository @Inject constructor(
+    private val dao: SettingsDao,
+    private val syncScheduler: SyncTrigger,
+) {
 
     fun observeFormVisibility(): Flow<Map<FormField, Boolean>> = dao.observeAll().map { settings ->
         val map = settings.associate { it.key to it.value }
@@ -60,14 +64,14 @@ class SettingsRepository @Inject constructor(private val dao: SettingsDao) {
     }
 
     suspend fun saveRhythmSettings(settings: RhythmSettings) {
-        dao.put(SettingEntity(RhythmSettings.KEY_COLORIZE, settings.colorize.toString()))
-        dao.put(SettingEntity(RhythmSettings.KEY_NEUTRAL, settings.neutralCapDays.toString()))
-        dao.put(SettingEntity(RhythmSettings.KEY_LONG_GAP, settings.longGapDays.toString()))
-        dao.put(SettingEntity(RhythmSettings.KEY_WEEKLY, settings.weeklyUnit.toString()))
-        dao.put(SettingEntity(RhythmSettings.KEY_PARTNER_ONLY, settings.partnerOnly.toString()))
-        dao.put(SettingEntity(RhythmSettings.KEY_EXCLUDE_SOLO, settings.excludeSolo.toString()))
-        dao.put(SettingEntity(RhythmSettings.KEY_RANGE, settings.rangeDays.toString()))
-        dao.put(SettingEntity(RhythmSettings.KEY_SHOW_LONGEST, settings.showLongestGap.toString()))
+        put(RhythmSettings.KEY_COLORIZE, settings.colorize.toString())
+        put(RhythmSettings.KEY_NEUTRAL, settings.neutralCapDays.toString())
+        put(RhythmSettings.KEY_LONG_GAP, settings.longGapDays.toString())
+        put(RhythmSettings.KEY_WEEKLY, settings.weeklyUnit.toString())
+        put(RhythmSettings.KEY_PARTNER_ONLY, settings.partnerOnly.toString())
+        put(RhythmSettings.KEY_EXCLUDE_SOLO, settings.excludeSolo.toString())
+        put(RhythmSettings.KEY_RANGE, settings.rangeDays.toString())
+        put(RhythmSettings.KEY_SHOW_LONGEST, settings.showLongestGap.toString())
     }
 
     // ---- 外观 ----
@@ -85,24 +89,32 @@ class SettingsRepository @Inject constructor(private val dao: SettingsDao) {
     suspend fun saveSeed(argb: Int?) {
         if (argb == null) {
             dao.delete(ThemePrefs.KEY_ACCENT)
+            syncScheduler.onLocalChange()
         } else {
-            dao.put(SettingEntity(ThemePrefs.KEY_ACCENT, argb.toString()))
+            put(ThemePrefs.KEY_ACCENT, argb.toString())
         }
     }
 
     suspend fun saveThemeMode(mode: ThemeMode) {
-        dao.put(SettingEntity(ThemePrefs.KEY_MODE, mode.name))
+        put(ThemePrefs.KEY_MODE, mode.name)
     }
 
     suspend fun saveAmoled(enabled: Boolean) {
-        dao.put(SettingEntity(ThemePrefs.KEY_AMOLED, enabled.toString()))
+        put(ThemePrefs.KEY_AMOLED, enabled.toString())
     }
 
     suspend fun saveDynamicColor(enabled: Boolean) {
-        dao.put(SettingEntity(ThemePrefs.KEY_DYNAMIC, enabled.toString()))
+        put(ThemePrefs.KEY_DYNAMIC, enabled.toString())
     }
+
     suspend fun setFieldVisible(field: FormField, visible: Boolean) =
-        dao.put(SettingEntity(field.settingKey, visible.toString()))
+        put(field.settingKey, visible.toString())
 
     suspend fun visibleCount(): Int = FormField.entries.count { dao.get(it.settingKey) != "false" }
+
+    /** 设置也要触发备份，否则「只改设置」永远不会上传新快照。 */
+    private suspend fun put(key: String, value: String) {
+        dao.put(SettingEntity(key, value))
+        syncScheduler.onLocalChange()
+    }
 }

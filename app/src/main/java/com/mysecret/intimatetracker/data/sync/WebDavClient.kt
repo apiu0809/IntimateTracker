@@ -10,6 +10,20 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.File
 import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class WebDavConfig(val url: String, val user: String, val password: String)
+
+interface WebDavClientFactory {
+    fun create(config: WebDavConfig): WebDavClient
+}
+
+@Singleton
+class OkHttpWebDavFactory @Inject constructor() : WebDavClientFactory {
+    override fun create(config: WebDavConfig): WebDavClient =
+        OkHttpWebDavClient(config.url, config.user, config.password)
+}
 
 data class RemoteEntry(val path: String, val etag: String?, val size: Long, val isDirectory: Boolean)
 

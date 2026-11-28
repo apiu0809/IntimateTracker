@@ -2,7 +2,34 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
-## [Unreleased]
+## [1.11.0] - 2026-11-29
+
+### 变更（WebDAV 备份重构 · P0–P3）
+
+- **语义从「同步」改为「备份」**：备份只写不读、幂等，不再有「先下载整包 → 逐行 LWW 合并 → 再上传」；恢复是显式、破坏性、可回滚的整包替换。单设备场景下删掉了墓碑依赖、ETag / If-Match、`dataVersion`、`Pulled` / `NoChange` 两套结果
+- **按变化频率拆远端布局**：`state/current.zip`（数据库 + 设置 + 头像，1–3MB）+ `media/2026-11/<uuid>.jpg`（照片按文件存，只增不改）。照片 UUID 命名且写一次不改，所以只上传新增文件；状态包最后上传作为提交点，远端不会引用还没上传的照片
+- **内容指纹跳过无变化备份**：指纹 = `dbSha256 + 加密开关 + 设置白名单 + 头像清单`，与 zip 时间戳 / 加密随机数无关；没变化时零网络请求。换服务器 / 账号会自动作废旧媒体索引并重传
+- **恢复改为整包替换**：`ATTACH` 临时库 + 单事务 `DELETE` / `INSERT SELECT` 整表搬运，外键顺序正确；恢复前自动生成本地快照（保留 3 份）；恢复后清空「上次上传指纹」，下次备份重新上传状态包
+- **设置进入备份**：新增 `SettingsBackup` 白名单（`USER_PREF` / `DEVICE_ONLY` / `SECRET`），主题、表单可见性、节奏卡、应用锁、WebDAV 地址与账号、自动备份配置、壁纸取色都会备份；`sync.*` 状态、`webdav.password` 永不进包。恢复时先删除本机 `USER_PREF` 再写入，保证「替换」而不是「叠加」
+- **只改设置也会触发备份**：`SettingsRepository`、应用锁、模板仓库接上 `SyncTrigger`
+- **备份加密（可选）**：AES-256-GCM + PBKDF2-HMAC-SHA256（120k 次），口令只存本机 `EncryptedSharedPreferences`，不进备份包；恢复加密备份后自动保持本机加密。解密不用 `CipherInputStream`，避免部分 Android 版本吞掉 GCM 校验失败
+- **完整性与安全**：manifest 记录 `dbSha256` / `dbBytes`，截断 / 篡改直接拒绝；数据库 / 文本 / 单媒体条目均有大小上限；媒体路径只接受 `images/`、`avatars/` 前缀并拒绝 `..`；恢复前快照可回退
+- **允许空密码 WebDAV**：匿名 / 无认证服务现在也能备份与恢复；只有服务器地址是必填，密码留空不再被前端拦截
+- **历史保留策略**：从「14 份全量快照」改为 7 日 + 4 周 + 3 月（`BackupRetention`），状态包小，照片不重复存
+- **恢复后补图**：恢复只下载状态包，缺的照片由 `MediaFillWorker` 后台补齐；补图先写 `.part` 再改名，避免半张照片被当成已补齐；设置页展示待补数量与进度
+- **云端孤儿媒体清理**：手动入口，删除前读取本机 + 全部历史快照引用的并集，任何一个快照读不出来就中止
+- 移除 `SyncManager` 与旧的 `SyncFlowTest`（逐行合并已不存在），新增 `BackupManager` / `SnapshotBuilder` / `BackupStateStore` / `BackupCrypto` / `BackupRetention` / `MediaFillWorker`
+- 设计说明见 [`docs/备份重构-实现说明.md`](docs/备份重构-实现说明.md)
+
+### 验证
+
+- JVM 单测 **86 项全绿**（`BackupArchiveTest`、`SettingsBackupTest`、`BackupStateStoreTest`、`BackupRetentionTest`、`BackupCryptoTest` 等）
+- 仪器测试 **84 项全绿**（真机 24129PN74C）；其中新增 `BackupFlowTest` 7 项：状态包与照片分开上传、无变化零 PUT、只改设置也备份、替换恢复（软删行恢复 / 备份后新增行消失 / 设置回滚）、加密包错误口令拒绝且恢复后保持加密、恢复后缺图补齐、只清理无引用媒体
+- 真机端到端（本地 WebDAV 服务，含 MOVE 409 覆盖失败与无 ETag 两种服务端行为）：
+  - 明文：备份 → 新增记录（2 条）→ 从历史快照 `backup-20261129.zip` 恢复 → 1 条，且设置随备份回滚（[截图](evidence/v1.11-e2e-history-restore.webp)）
+  - 加密：开启加密备份，远端 `current.zip` 首字节为 `ITB1` → `pm clear` → 重新填写地址与同一口令 → 恢复成功（1 条记录，加密开关保持开启）（[加密备份](evidence/v1.11-e2e-encrypted-backup.webp) / [恢复](evidence/v1.11-e2e-encrypted-restore.webp)）
+  - 无 ETag 服务：备份 → 新增记录（2 条）→ 恢复 → 1 条（[截图](evidence/v1.11-e2e-noetag-restore.webp)）
+  - 空密码 WebDAV：地址 + 空密码也能列出云端快照并恢复
 
 ## [1.10.1] - 2026-11-29
 
@@ -773,7 +800,7 @@ ecord/{id}/edit
 - 伴侣头像上传、照片单张删除 UI 未实现
 - 生物识别成功路径未在真机验证（模拟器无指纹）
 
-[Unreleased]: https://github.com/apiu0809/intimate-tracker/compare/v1.10.0...HEAD
+[1.11.0]: https://github.com/apiu0809/intimate-tracker/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/apiu0809/intimate-tracker/compare/v1.10.0...v1.10.1
 [1.6.0]: https://github.com/apiu0809/intimate-tracker/compare/v1.5.9...v1.6.0
 [1.5.9]: https://github.com/apiu0809/intimate-tracker/compare/v1.5.8...v1.5.9

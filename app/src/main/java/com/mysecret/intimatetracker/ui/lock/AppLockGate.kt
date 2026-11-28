@@ -48,6 +48,7 @@ import javax.inject.Inject
 @HiltViewModel
 class AppLockViewModel @Inject constructor(
     private val settings: SettingsDao,
+    private val syncScheduler: com.mysecret.intimatetracker.data.sync.SyncTrigger,
 ) : ViewModel() {
 
     var enabled by mutableStateOf(false)
@@ -65,7 +66,10 @@ class AppLockViewModel @Inject constructor(
     fun updateEnabled(value: Boolean) {
         enabled = value
         unlocked = !value
-        viewModelScope.launch { settings.put(SettingEntity(KEY_ENABLED, value.toString())) }
+        viewModelScope.launch {
+            settings.put(SettingEntity(KEY_ENABLED, value.toString()))
+            syncScheduler.onLocalChange()
+        }
     }
 
     fun markUnlocked() {

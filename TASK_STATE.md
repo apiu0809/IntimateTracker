@@ -1,18 +1,18 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照时间：2026-11-29 02:00（Asia/Shanghai）
+> 快照时间：2026-11-29 02:35（Asia/Shanghai）
 > 用途：上下文告急时的交接文件；恢复工作请先读本文件，再读 `prd-v1.1.md`。
 
 ## 1. 任务目标
 
 按 `prd-v1.1.md` 实现 Android App「亲密记录 / Intimate Tracker」（Kotlin + Compose + Room + Hilt）。
 4 个 Sprint 均已于 2026-10-22 交付：**S1 骨架+数据层+字典/伴侣 → S2 记录表单+日历+历史 → S3 统计 9 页签 → S4 同步 v2+应用锁+导出**；
-当前版本 **v1.10.1**（versionCode 60，数据库 v4），2026-11-29 发布（tag `v1.10.1`）：修复恢复旧备份会把已删照片的文件重新写回磁盘、留下孤儿文件的问题，并顺带回收历史孤儿媒体文件（§2.19）。上一版 v1.10.0（versionCode 59）同日发布：同步页新增「手动选择备份文件恢复」（§2.18）；v1.9.1（versionCode 58）2026-11-28 发布：修掉部分 ROM 上「跟随壁纸」完全不生效（§2.17）；v1.9.0（versionCode 57）同日发布：按 Material 3 Expressive 重构全部 UI 并把壁纸取色升级为主/次/第三三色驱动（§2.16）。76 项 JVM 单测 + 88 项仪器测试全绿。再往前 v1.8.2（versionCode 56）2026-10-30 发布，修掉日历筛选图例方块与下方选项脱节（§2.15）；v1.8.1（versionCode 55）2026-10-25 发布，修的是字典拖动的直角投影（§2.14）。
+当前版本 **v1.11.0**（versionCode 61，数据库 v4），2026-11-29 发布（tag `v1.11.0`）：WebDAV 从「多设备同步」重构为「单向备份 + 整包替换恢复」（§2.20）。上一版 v1.10.1（versionCode 60）同日发布：修复恢复旧备份会把已删照片的文件重新写回磁盘、留下孤儿文件的问题，并顺带回收历史孤儿媒体文件（§2.19）。再往前 v1.10.0（versionCode 59）：同步页新增「手动选择备份文件恢复」（§2.18）；v1.9.1（versionCode 58）2026-11-28 发布：修掉部分 ROM 上「跟随壁纸」完全不生效（§2.17）；v1.9.0（versionCode 57）同日发布：按 Material 3 Expressive 重构全部 UI 并把壁纸取色升级为主/次/第三三色驱动（§2.16）。86 项 JVM 单测 + 84 项仪器测试全绿。再往前 v1.8.2（versionCode 56）2026-10-30 发布，修掉日历筛选图例方块与下方选项脱节（§2.15）；v1.8.1（versionCode 55）2026-10-25 发布，修的是字典拖动的直角投影（§2.14）。
 
 已确认的四项产品决策：
 1. 范围裁剪：不做账号体系与增值模块，仅 WebDAV 文件同步
 2. 删除卡路里（不存、不算、不显示；总览卡 12 → 11 张）
-3. 同步走 v2（OkHttp 自写 WebDAV + 整库 zip + ETag + 原子替换 + 逐行 LWW + 墓碑 + 可选加密）
+3. 备份单向、恢复替换（原「同步走 v2」已被 2026-11-29 重构取代）：单设备 WebDAV 备份，远端 `state/current.zip`（数据库 + 设置 + 头像）+ `media/`（照片按文件增量），恢复用 ATTACH 整表替换并自动留本地快照，详见 `docs/备份重构-实现说明.md`
 4. 只做简体中文，不做 i18n（`values/` 即全部文案；v1.6.0 已删除 `values-en`）
 
 ## 2. 已完成事项
@@ -299,6 +299,27 @@ S4 已交付：WebDAV v2 同步（客户端/合并/设置页/测试）、应用�
   - 模拟器要加 `-PwithX86` 才产出 x86_64 debug 包；`am instrument -e class ...` 可只跑单个测试类，迭代快
   - 测试里换 `filesDir` 用 `ContextWrapper` 覆盖 `getFilesDir()`（数据库仍走真实路径），否则媒体对账会拿真机照片目录做实验
   - `archiveWith` 造远端库时 Room 懒打开，seed 为空也要读一次库，否则 db 文件不存在、打包报 `FileNotFoundException`
+
+## 2.20 WebDAV 备份重构：单向备份 + 整包替换恢复（2026-11-29，v1.11.0，P0–P3）
+
+- 背景：原实现是「多设备双向同步」（先下载整包 → 逐行 LWW → 再上传，墓碑 / ETag / 14 份全量快照）。在单设备备份场景下，它既没恢复设置（`settings` 表从未参与合并），也无法从旧备份找回已删记录（本地墓碑优先），还每次重传整个图库。
+- 新语义：备份只写不读；恢复是显式、破坏性、可回滚的整包替换。UI 文案改为「备份 / 恢复」。
+- 远端布局：`state/current.zip`（manifest + tracker.db + settings.properties + avatars/）+ `state/history/backup-*.zip` + `media/2026-11/<uuid>.jpg`。照片按文件增量上传，状态包最后上传作为提交点。
+- 关键实现：
+  - `BackupManager`：`backup()`（内容指纹跳过、照片增量、加密、原子 PUT+MOVE、历史保留）/ `restoreFromRemote()` / `restoreFromLocalFile()` / `fillMissingMedia()` / `sweepRemoteMedia()`
+  - `SnapshotBuilder`：`VACUUM INTO` 一致快照；去掉墓碑 / `sync_meta` / `settings` 表；`settings.properties` 白名单；头像随包
+  - `SettingsBackup`：`USER_PREF` / `DEVICE_ONLY` / `SECRET` 三分类，`sync.*` 状态与 `webdav.password` 永不进包；壁纸取色也纳入
+  - 恢复：`BackupArchive.inspect()` 校验 `dbSha256` / `dbBytes` → Room 打开临时库并迁移 → 本地 pre-restore 快照（保留 3 份）→ `ATTACH` + 单事务整表替换 → 白名单设置替换 → 补头像 / 照片
+  - `BackupCrypto`：AES-256-GCM + PBKDF2-HMAC-SHA256（120k），口令只在本机 `SecureStore`；解密手动 `update/doFinal`，避免 Android `CipherInputStream` 吞掉 tag 校验失败
+  - `SyncScheduler` / `SyncWorker` / `MediaFillWorker`：自动备份沿用原触发（打开 / 定时 / 防抖），恢复后按需后台补图
+  - `SettingsRepository` / 应用锁 / 模板仓库接 `SyncTrigger`：只改设置也会备份
+- 删除：`SyncManager`、LWW 合并、墓碑依赖、ETag / If-Match、`dataVersion`、`Pulled` / `NoChange` 双结果、14 份全量快照、旧 `SyncFlowTest`
+- 兼容性：按要求不做旧备份包兼容；旧的 `IntimateTracker/current.zip`、`history/*` 不再读取，也不自动删除
+- 验证：
+  - JVM 单测 86 项全绿（新增 `BackupArchiveTest` / `SettingsBackupTest` / `BackupStateStoreTest` / `BackupRetentionTest` / `BackupCryptoTest`）
+  - 真机 24129PN74C 上全量仪器测试 **84 项全绿**；其中新增 `BackupFlowTest` 7 项：状态包与照片分开上传 / 无变化零 PUT / 只改设置也备份 / 替换恢复（软删行恢复、备份后新增行消失、设置回滚）/ 加密错误口令拒绝且恢复后保持加密 / 恢复后缺图补齐 / 只清无引用媒体
+  - 真机端到端（本地 WebDAV，模拟 MOVE 覆盖返回 409、另起无 ETag 服务）：明文备份→新增记录→历史快照恢复（2→1）；加密备份（`ITB1`）→`pm clear`→同口令恢复成功且保持加密；无 ETag 服务备份→恢复（2→1）；空密码 WebDAV 可列出并恢复（截图 `evidence/v1.11-e2e-*.webp`）
+- 文档：`docs/备份重构-实现说明.md`（设计、流程、安全、取舍、手工验收清单）
 
 ## 3. 剩余事项（2026-10-24 按代码核对后重写）
 > 旧版本节停留在 S1 阶段。核对后确认已落地、可从待办移除的：S2/S3/S4 全部功能、伴侣头像（导入/中心裁切 512px/更换/移除）、

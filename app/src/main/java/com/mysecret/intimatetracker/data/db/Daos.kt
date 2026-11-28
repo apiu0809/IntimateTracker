@@ -555,6 +555,9 @@ interface SettingsDao {
 
     @Query("SELECT * FROM settings")
     fun observeAll(): Flow<List<SettingEntity>>
+
+    @Query("SELECT * FROM settings")
+    suspend fun all(): List<SettingEntity>
 }
 
 data class PhotoWithRecord(
