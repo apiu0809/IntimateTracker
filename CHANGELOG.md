@@ -4,6 +4,28 @@
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-11-28
+
+### 新增
+
+- **壁纸取色升级**：同时读壁纸的主 / 次 / 第三代表色，分别接管 primary / secondary / tertiary 的色相（`WallpaperPalette`），整套配色更贴近壁纸本身的多色构成；取不到时仍回落系统动态配色 / 品牌种子
+- 种子方案补齐 12 个 fixed 色角色（`primaryFixed` 等），不再回落到 M3 基线紫
+
+### 变更
+
+- **Material 3 Expressive 重构**：Compose BOM 2025.12.00 → 2026.09.00（Compose 1.12.1）、`material3` 1.4.0 → **1.5.0**；主题改用 `MaterialExpressiveTheme` + `MotionScheme.expressive()`
+- 补齐 expressive 的形状与字体：`Shapes` 增加 `largeIncreased` / `extraLargeIncreased` / `extraExtraLarge` 并整体放大一档（卡片 26–32dp），`Typography` 新增 15 组 `...Emphasized` 强调体（更重一档 + 更紧字距）—— 1.4.0 里这些 API 还是 internal，`MaterialExpressiveTheme` 本身也只换配色与动效，形状/字体必须自己给
+- 形状形变：日历选中格改成「方圆形」，FAB 按下时圆角 30→22dp，预设 chip 选中时长成胶囊，按钮/卡片按下都有形变 + 弹簧
+- 底部导航改成顶角 32dp 的浮起容器 + 胶囊指示器，并延伸到手势区（不再留一条背景色）
+- 明暗三态换成 `ButtonGroup`，设置分段换成相连 `ToggleButton`；主操作（保存 / 解锁）改成实底胶囊，加载态换成 `LoadingIndicator`
+- 空态重做：淡色圆底 + 图标 + 强调文字 + 弹入动画
+- 动效统一走 `MaterialTheme.motionScheme`：页面切换、翻月、列表增删、图表生长、面板展开全部改成 spatial / effects spring
+- `ScreenScaffold` 标题栏 56→60dp，标题用 `headlineSmallEmphasized`、副标题用 `bodyMediumEmphasized`
+
+### 修复
+
+- 底部导航在 1.5.0 的 `ShortNavigationBar` 下只渲染选中项，改用 `NavigationBar` 承载条目
+
 ## [1.8.2] - 2026-10-30
 
 ### 修复

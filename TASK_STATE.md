@@ -1,13 +1,13 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照时间：2026-10-30 10:15（Asia/Shanghai）
+> 快照时间：2026-11-28 22:20（Asia/Shanghai）
 > 用途：上下文告急时的交接文件；恢复工作请先读本文件，再读 `prd-v1.1.md`。
 
 ## 1. 任务目标
 
 按 `prd-v1.1.md` 实现 Android App「亲密记录 / Intimate Tracker」（Kotlin + Compose + Room + Hilt）。
 4 个 Sprint 均已于 2026-10-22 交付：**S1 骨架+数据层+字典/伴侣 → S2 记录表单+日历+历史 → S3 统计 9 页签 → S4 同步 v2+应用锁+导出**；
-当前版本 **v1.8.2**（versionCode 56，数据库 v4），2026-10-30 发布（tag `v1.8.2`）：修掉日历筛选图例方块与下方选项脱节（§2.15），只动 UI 层；65 项 JVM 单测全绿，仪器测试沿用 v1.7.0 的 82 项基线（未新增用例）。上一版 v1.8.1（versionCode 55）2026-10-25 发布，修的是字典拖动的直角投影（§2.14）；v1.8.0（versionCode 54）同日的三件事见 §2.10（主题引擎）、§2.11–2.12（节奏卡圆环与 1:1 版面）、§2.13（壁纸取色修复）。
+当前版本 **v1.9.0**（versionCode 57，数据库 v4），2026-11-28 发布（tag `v1.9.0`）：按 Material 3 Expressive 重构全部 UI，并把壁纸取色升级为主/次/第三三色驱动（§2.16）。65 项 JVM 单测全绿，仪器测试沿用 v1.7.0 的 82 项基线（未新增用例）。上一版 v1.8.2（versionCode 56）2026-10-30 发布，修掉日历筛选图例方块与下方选项脱节（§2.15）；v1.8.1（versionCode 55）2026-10-25 发布，修的是字典拖动的直角投影（§2.14）。
 
 已确认的四项产品决策：
 1. 范围裁剪：不做账号体系与增值模块，仅 WebDAV 文件同步
@@ -227,6 +227,21 @@ S4 已交付：WebDAV v2 同步（客户端/合并/设置页/测试）、应用�
 - 证据：`evidence/filter-legend/filter-legend-after.png`（含 `filter-legend-2-selected.png` / `filter-legend-3-selected.png`）
 - 已知同类现象（本次未改）：伴侣色由 `id.hashCode() % 5` 决定，5 色色板下不同伴侣可能撞同一颜色（本次模拟器里 3 和 4 都是金色）；改成按列表顺序取色会让颜色随排序 / 删除漂移，故暂不动
 - 发布：随 **v1.8.2**（versionCode 56，tag `v1.8.2`）发布；`CHANGELOG.md` / `更新日志.md` 已同步
+
+## 2.16 Material 3 Expressive 重构 + 壁纸三色取色（2026-11-28，v1.9.0）
+
+- 依赖：compose-bom `2025.12.00 → 2026.09.00`（Compose 1.12.1）、`material3 1.4.0 → 1.5.0`。**坑**：BOM 2026.11.01 → Compose 1.13.0 要求 `compileSdk 37.1`，本机只有 37.0，会卡在 `assembleDebug` 的 aar-metadata 校验（`compileDebugKotlin` 不报），所以停在 2026.09.00
+- 1.5.0 里 `MaterialExpressiveTheme` / `MotionScheme` / `MaterialShapes` / `Shape.morph` 都是公开 API；但 **`MaterialExpressiveTheme` 只注入 colorScheme + motionScheme**，shapes/typography 仍是基线默认（源码注释还留着 TODO），所以 expressive 的形状/字体必须自己补
+- [x] 主题：`MaterialExpressiveTheme(scheme, MotionScheme.expressive(), shapes = AppShapes, typography = AppTypography)`；`Shapes` 补 `largeIncreased/extraLargeIncreased/extraExtraLarge` 并整体放大（8/12/18/26/32/22/40/48dp）；`Typography` 派生 15 组 `...Emphasized`
+- [x] 颜色：`SeedScheme` 补齐 12 个 fixed 角色；`WallpaperSeed.kt` 升级为 `WallpaperPalette(primary, secondary, tertiary)`，secondary/tertiary 只借壁纸给出的色相（彩度仍 16/24），缓存仍写 SharedPreferences
+- [x] 导航：顶角 32dp 浮起容器（`surfaceContainerHigh` + 1dp outline + tonal 3dp），条目用 `NavigationBar`。**踩坑**：`ShortNavigationBar` 在 1.5.0 上只渲染选中项（uiautomator 证实只有 1 个节点），换回 `NavigationBar` 解决；容器改为延伸到手势区，`navigationBarsPadding` 放在内层 `NavigationBar` 上
+- [x] 组件层（6 个文件）：`SectionCard` 32dp + 可按压形变、`PresetChip` 选中长胶囊、`SettingSegmented` 改相连 `FilledTonalToggleButton`、`FormTextField/FormSelectField` 用 `shapes.large`、`Stepper` 用 `FilledTonalIconButton`、`StarRating` 弹跳、`RecordRowItem` 圆角 + 弹入、`AppBottomSheet` 顶部 `shapes.extraLarge` + 新 `rememberBottomSheetState`、`ColorWheel` 外发光
+- [x] 共享骨架（`Common.kt`，本轮由主代理改）：`ScreenScaffold` 60dp 标题栏 + 强调体；`AppFab` 60dp、按下圆角 30→22dp + 弹簧 + 浅投影；`EmptyState` 重做为「圆底图标 + 强调文字 + 弹入」；`pressScale` 走 `fastSpatialSpec`
+- [x] 日历：卡片圆角 `shapes.extraLarge`、选中格「方圆形」形变、筛选胶囊改 `secondaryContainer` 选中态、翻月过渡走 motionScheme
+- [x] 记录/历史/统计/伴侣/字典/更多/偏好/锁屏/同步：由 3 个子代理分范围重构（详见 CHANGELOG 1.9.0 条目）
+- 协作经验：3 个代理共用同一个 `app/build` 并发跑 Gradle 会互相破坏 KSP 缓存（`Storage corrupted` / `NoSuchFileException _Factory.java`）。有效做法是让代理只改代码、由主代理统一编译；代理若必须编译，先 `Remove-Item -Recurse -Force app/build/kspCaches` 再单次重试
+- 验证：`assembleRelease` + 65 项 JVM 单测 + `compileDebugAndroidTestKotlin` 全绿；真机 24129PN74C 逐屏截图（浅/深色、日历/统计/伴侣空态/偏好/新增记录），截图存 `evidence/m3-expressive/`
+- **安装踩坑**：设备上是 release 签名的 v1.8.2，`adb install` 调试包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE` 且输出被过滤时容易漏看；本轮前半段的截图其实全是旧版。之后统一用 `assembleRelease` + 安装 release 包验证
 
 ## 3. 剩余事项（2026-10-24 按代码核对后重写）
 > 旧版本节停留在 S1 阶段。核对后确认已落地、可从待办移除的：S2/S3/S4 全部功能、伴侣头像（导入/中心裁切 512px/更换/移除）、
