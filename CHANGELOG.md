@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-11-29
+
 ### 修复
 
 - **恢复旧备份会把已删照片的文件重新写回磁盘，留下孤儿文件**：以前恢复 / 同步是「先把整包图片解到 `filesDir`、再逐行合并数据库」，本地已删除的照片行按 LWW 仍是删除态，文件却被旧备份写了回来，没有任何行引用它，页面上看不到却一直占空间。现在改成**先合并行、再按合并结果对账媒体文件**：
@@ -771,7 +773,8 @@ ecord/{id}/edit
 - 伴侣头像上传、照片单张删除 UI 未实现
 - 生物识别成功路径未在真机验证（模拟器无指纹）
 
-[Unreleased]: https://github.com/apiu0809/intimate-tracker/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/apiu0809/intimate-tracker/compare/v1.10.0...HEAD
+[1.10.1]: https://github.com/apiu0809/intimate-tracker/compare/v1.10.0...v1.10.1
 [1.6.0]: https://github.com/apiu0809/intimate-tracker/compare/v1.5.9...v1.6.0
 [1.5.9]: https://github.com/apiu0809/intimate-tracker/compare/v1.5.8...v1.5.9
 [1.5.8]: https://github.com/apiu0809/intimate-tracker/compare/v1.5.7...v1.5.8
