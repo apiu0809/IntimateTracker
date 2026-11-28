@@ -97,6 +97,7 @@ fun AppLockGate(
 @Composable
 private fun LockScreen(onUnlock: () -> Unit) {
     val context = LocalContext.current
+    val appName = stringResource(R.string.app_name)
     var message by remember { mutableStateOf<String?>(null) }
     // 仅用于解锁按钮的 loading 视觉状态，验证逻辑本身仍是 BiometricPrompt
     var verifying by remember { mutableStateOf(false) }
@@ -133,7 +134,7 @@ private fun LockScreen(onUnlock: () -> Unit) {
         verifying = true
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
-                .setTitle(context.getString(R.string.app_name))
+                .setTitle(appName)
                 .setSubtitle("验证后查看记录")
                 .setAllowedAuthenticators(authenticators)
                 .build(),

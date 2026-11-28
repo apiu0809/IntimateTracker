@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -70,6 +71,8 @@ fun AboutScreen(
     moreViewModel: MoreViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    // 配置感知的资源入口：LaunchedEffect 里仍能拿到当前语言/字体的文案。
+    val resources = LocalResources.current
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
@@ -86,7 +89,7 @@ fun AboutScreen(
             is UpdateUiState.Failed -> {
                 Toast.makeText(
                     context,
-                    context.getString(R.string.about_check_update_failed, updateState.reason),
+                    resources.getString(R.string.about_check_update_failed, updateState.reason),
                     Toast.LENGTH_LONG,
                 ).show()
                 moreViewModel.clearUpdateState()

@@ -226,6 +226,8 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
  */
 @Composable
 private fun rememberPaletteRevision(enabled: Boolean): Int {
+    // addOnColorsChangedListener 是 API 27；低版本直接不注册，别靠捕获 NoSuchMethodError。
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return 0
     var revision by remember { mutableIntStateOf(0) }
     if (enabled) {
         val context = LocalContext.current

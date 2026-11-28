@@ -4,6 +4,7 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.Dispatchers
@@ -147,6 +148,8 @@ fun clearImportedWallpaperPalette(context: Context) {
 }
 
 private fun readSystemPalette(context: Context): WallpaperPalette? {
+    // getWallpaperColors / WallpaperColors 都是 API 27；低版本明确返回「不可用」。
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return null
     val manager = WallpaperManager.getInstance(context)
     // 先看主屏壁纸，再看锁屏：有的 ROM 只给其中一种（锁屏单独设置时，主屏那套可能是旧值）。
     for (which in intArrayOf(WallpaperManager.FLAG_SYSTEM, WallpaperManager.FLAG_LOCK)) {

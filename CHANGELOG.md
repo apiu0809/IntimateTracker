@@ -2,6 +2,21 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [1.11.1] - 2026-11-29
+
+### 修复
+
+- **清理 9 个历史 lint 错误（无用户可见行为变化）**：
+  - 壁纸配色监听（`Theme.kt`）与系统取色（`WallpaperSeed.kt`）加 API 27 门禁，Android 8.0 上不再依赖捕获 `NoSuchMethodError` 兜底
+  - `gradle.properties` 的 JDK 路径按 properties 规则转义，避免构建工具解析差异
+  - 「检查更新失败」Toast 与生物识别标题改用配置感知的资源入口（`LocalResources` / `stringResource`），语言 / 字体变化后不再读到旧文案
+- `lintDebug` 从 **9 errors → 0 errors**；`lintVitalRelease` 保持通过
+
+### 验证
+
+- JVM 单测 **86 项全绿**
+- 仪器测试 **84 项全绿**（真机 24129PN74C）
+
 ## [1.11.0] - 2026-11-29
 
 ### 变更（WebDAV 备份重构 · P0–P3）
@@ -800,6 +815,7 @@ ecord/{id}/edit
 - 伴侣头像上传、照片单张删除 UI 未实现
 - 生物识别成功路径未在真机验证（模拟器无指纹）
 
+[1.11.1]: https://github.com/apiu0809/intimate-tracker/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/apiu0809/intimate-tracker/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/apiu0809/intimate-tracker/compare/v1.10.0...v1.10.1
 [1.6.0]: https://github.com/apiu0809/intimate-tracker/compare/v1.5.9...v1.6.0
