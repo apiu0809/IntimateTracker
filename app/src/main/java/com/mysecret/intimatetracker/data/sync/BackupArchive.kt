@@ -35,6 +35,25 @@ object BackupArchive {
         }
     }
 
+    /**
+     * 这个文件是不是本应用的备份包（只扫条目名，不解压）。
+     *
+     * 手动恢复要先给用户一个明确的「选错文件了」提示，而不是解到一半才发现没有
+     * tracker.db、最后报「合并了 0 条」让人以为备份是空的。
+     */
+    fun containsDb(zip: File): Boolean = runCatching {
+        if (!zip.isFile || zip.length() == 0L) return@runCatching false
+        ZipInputStream(zip.inputStream().buffered()).use { input ->
+            var entry: ZipEntry? = input.nextEntry
+            while (entry != null) {
+                if (entry.name == DB_ENTRY) return@use true
+                input.closeEntry()
+                entry = input.nextEntry
+            }
+            false
+        }
+    }.getOrDefault(false)
+
     /** 解压到工作目录：db 解到 dbTarget，图片与头像解到对应目录。返回 manifest。 */
     fun unpack(zip: File, dbTarget: File, imagesDir: File, avatarsDir: File? = null): String? {
         var manifest: String? = null

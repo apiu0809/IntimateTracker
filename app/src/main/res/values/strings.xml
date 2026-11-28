@@ -206,8 +206,7 @@
     <string name="prefs_wallpaper_picker">选壁纸图片取色</string>
     <string name="prefs_wallpaper_picker_again">重新选图片</string>
     <string name="prefs_wallpaper_picker_clear">恢复自动</string>
-    <string name="prefs_wallpaper_picker_failed">这张图片里没取到可用颜色，换一张试试</string>
-    <string name="prefs_tonal_preview">色调预览</string>
+    <string name="prefs_wallpaper_picker_failed">这张图片里没取到可用颜色，换一张试试</string>    <string name="prefs_tonal_preview">色调预览</string>
     <string name="prefs_amoled">纯黑背景</string>
     <string name="prefs_amoled_summary">深色模式下把背景压成纯黑，OLED 更省电、对比更强</string>
     <string name="prefs_dark_mode">深色模式</string>
@@ -292,6 +291,15 @@
     <string name="sync_notification_title">正在同步</string>
     <string name="sync_notification_text">正在上传或合并数据…</string>
     <string name="webdav_auto_section">自动同步</string>
+    <string name="webdav_restore_section">从备份文件恢复</string>
+    <string name="webdav_restore_desc">选一个之前导出的备份包（zip，含数据库与照片），或从云端手动下载的备份。恢复会与当前数据合并、新数据优先，不会清空已有记录。</string>
+    <string name="webdav_restore_pick">选择备份文件</string>
+    <string name="webdav_restore_remote_hint">点按选本地文件 · 长按从云端选择</string>
+    <string name="webdav_restore_remote_title">从云端选择备份</string>
+    <string name="webdav_restore_remote_loading">正在读取云端备份…</string>
+    <string name="webdav_restore_remote_empty">云端还没有备份</string>
+    <string name="webdav_restore_remote_error">读取失败：%1$s</string>
+    <string name="webdav_restore_refresh">刷新</string>
     <string name="webdav_auto_enabled">自动同步</string>
     <string name="webdav_auto_desc">打开 App、定时或修改后自动同步</string>
     <string name="webdav_auto_interval">同步频率</string>

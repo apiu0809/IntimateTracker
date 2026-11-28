@@ -41,6 +41,28 @@ sealed interface SyncResult {
     data class Failure(val code: String, val message: String) : SyncResult
 }
 
+/** 手动从本地备份包恢复的结果。 */
+sealed interface RestoreResult {
+    /** 合并完成；changed 是实际写入 / 删除的行数，0 表示备份里没有比本地更新的内容。 */
+    data class Merged(val changed: Int) : RestoreResult
+
+    /** 选中的不是本应用的备份包（缺少 tracker.db）。 */
+    data object InvalidArchive : RestoreResult
+
+    data class Failure(val message: String) : RestoreResult
+}
+
+/** 云端某个可用来恢复的备份（主快照或历史日备）。 */
+data class RemoteBackup(
+    /** 相对 WebDAV 根目录的完整路径，例如 `IntimateTracker/history/backup-20261128.zip`。 */
+    val path: String,
+    /** 展示用文件名。 */
+    val name: String,
+    val size: Long,
+    /** 文件名里带的日期（yyyyMMdd）；`current.zip` 解析不出来时为 null。 */
+    val day: String?,
+)
+
 /**
  * v3 同步：
  * - 远端只维护一份 `current.zip`（先上传 `.tmp` 再 MOVE，避免半截文件）
@@ -71,6 +93,94 @@ class SyncManager @Inject constructor(
     suspend fun sync(config: WebDavConfig): SyncResult = withContext(Dispatchers.IO) {
         mutex.withLock { runSync(config) }
     }
+
+    /**
+     * 从用户手动选中的本地备份包恢复（zip：manifest + tracker.db + photos/ + avatars/）。
+     *
+     * 走的是**和同步完全同一条**逐行合并路径（LWW + 墓碑），不清空当前数据：
+     *  - 重装 / 新设备上空库恢复 ≈ 整份导入；
+     *  - 恢复到旧备份时，本地更新的行不会被旧数据覆盖，只补回缺的部分。
+     *
+     * 与 [sync] 共用同一把锁：恢复期间不会和后台同步同时改库。
+     */
+    suspend fun restoreFromArchive(archive: File): RestoreResult = withContext(Dispatchers.IO) {
+        if (!BackupArchive.containsDb(archive)) return@withContext RestoreResult.InvalidArchive
+        mutex.withLock {
+            try {
+                RestoreResult.Merged(mergeFromArchive(archive))
+            } catch (e: Exception) {
+                android.util.Log.w("SyncManager", "restore from archive failed", e)
+                RestoreResult.Failure(e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    /**
+     * 列出云端可用来恢复的备份：主快照 `current.zip` 在前，历史日备按日期从新到旧。
+     *
+     * 只做一次 propfind，不下载任何内容 —— 对话框打开时调一次即可。
+     */
+    suspend fun listRemoteBackups(config: WebDavConfig): Result<List<RemoteBackup>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val client = clientFactory.create(config)
+                val root = client.propfind(remoteDir)
+                if (root.isEmpty()) runCatching { client.mkcol(remoteDir) }
+                val current = root.firstOrNull { !it.isDirectory && it.path == CURRENT_NAME }
+                val history = runCatching { client.propfind("$remoteDir/$HISTORY_DIR") }
+                    .getOrDefault(emptyList())
+                buildList {
+                    current?.let {
+                        add(RemoteBackup("$remoteDir/${it.path}", it.path, it.size, dayOf(it.path)))
+                    }
+                    history.filter { !it.isDirectory && it.path.endsWith(".zip") }
+                        .sortedByDescending { it.path }
+                        .forEach {
+                            add(
+                                RemoteBackup(
+                                    path = "$remoteDir/$HISTORY_DIR/${it.path}",
+                                    name = it.path,
+                                    size = it.size,
+                                    day = dayOf(it.path),
+                                ),
+                            )
+                        }
+                }
+            }
+        }
+
+    /**
+     * 从指定的云端备份恢复（长按入口）。
+     *
+     * 下载到缓存后走和本地恢复、自动同步完全相同的合并路径；与 [sync] 共用锁，
+     * 避免「恢复中途后台同步又拉了一份」。
+     */
+    suspend fun restoreFromRemote(config: WebDavConfig, backup: RemoteBackup): RestoreResult =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val target = File(workDir, "restore-remote.zip").apply {
+                    parentFile?.mkdirs()
+                    if (exists()) delete()
+                }
+                try {
+                    clientFactory.create(config).get(backup.path, target)
+                    if (!BackupArchive.containsDb(target)) {
+                        RestoreResult.InvalidArchive
+                    } else {
+                        RestoreResult.Merged(mergeFromArchive(target))
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("SyncManager", "restore from remote failed", e)
+                    RestoreResult.Failure(e.message ?: e.javaClass.simpleName)
+                } finally {
+                    target.delete()
+                }
+            }
+        }
+
+    /** 从 `backup-20261128.zip` 里取日期段，给对话框显示用。 */
+    private fun dayOf(name: String): String? =
+        Regex("""(\d{8})""").find(name)?.groupValues?.get(1)
 
     private suspend fun runSync(config: WebDavConfig): SyncResult {
         val client = clientFactory.create(config)
