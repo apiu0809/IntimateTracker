@@ -1,13 +1,13 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照时间：2026-11-28 22:20（Asia/Shanghai）
+> 快照时间：2026-11-28 23:40（Asia/Shanghai）
 > 用途：上下文告急时的交接文件；恢复工作请先读本文件，再读 `prd-v1.1.md`。
 
 ## 1. 任务目标
 
 按 `prd-v1.1.md` 实现 Android App「亲密记录 / Intimate Tracker」（Kotlin + Compose + Room + Hilt）。
 4 个 Sprint 均已于 2026-10-22 交付：**S1 骨架+数据层+字典/伴侣 → S2 记录表单+日历+历史 → S3 统计 9 页签 → S4 同步 v2+应用锁+导出**；
-当前版本 **v1.9.0**（versionCode 57，数据库 v4），2026-11-28 发布（tag `v1.9.0`）：按 Material 3 Expressive 重构全部 UI，并把壁纸取色升级为主/次/第三三色驱动（§2.16）。65 项 JVM 单测全绿，仪器测试沿用 v1.7.0 的 82 项基线（未新增用例）。上一版 v1.8.2（versionCode 56）2026-10-30 发布，修掉日历筛选图例方块与下方选项脱节（§2.15）；v1.8.1（versionCode 55）2026-10-25 发布，修的是字典拖动的直角投影（§2.14）。
+当前版本 **v1.9.1**（versionCode 58，数据库 v4），2026-11-28 发布（tag `v1.9.1`）：修掉部分 ROM 上「跟随壁纸」完全不生效（§2.17）。上一版 v1.9.0（versionCode 57）同日发布：按 Material 3 Expressive 重构全部 UI 并把壁纸取色升级为主/次/第三三色驱动（§2.16）。65 项 JVM 单测全绿，仪器测试沿用 v1.7.0 的 82 项基线（未新增用例）。上一版 v1.8.2（versionCode 56）2026-10-30 发布，修掉日历筛选图例方块与下方选项脱节（§2.15）；v1.8.1（versionCode 55）2026-10-25 发布，修的是字典拖动的直角投影（§2.14）。
 
 已确认的四项产品决策：
 1. 范围裁剪：不做账号体系与增值模块，仅 WebDAV 文件同步
@@ -242,6 +242,22 @@ S4 已交付：WebDAV v2 同步（客户端/合并/设置页/测试）、应用�
 - 协作经验：3 个代理共用同一个 `app/build` 并发跑 Gradle 会互相破坏 KSP 缓存（`Storage corrupted` / `NoSuchFileException _Factory.java`）。有效做法是让代理只改代码、由主代理统一编译；代理若必须编译，先 `Remove-Item -Recurse -Force app/build/kspCaches` 再单次重试
 - 验证：`assembleRelease` + 65 项 JVM 单测 + `compileDebugAndroidTestKotlin` 全绿；真机 24129PN74C 逐屏截图（浅/深色、日历/统计/伴侣空态/偏好/新增记录），截图存 `evidence/m3-expressive/`
 - **安装踩坑**：设备上是 release 签名的 v1.8.2，`adb install` 调试包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE` 且输出被过滤时容易漏看；本轮前半段的截图其实全是旧版。之后统一用 `assembleRelease` + 安装 release 包验证
+
+## 2.17 修复「跟随壁纸」在部分 ROM 上完全不生色（2026-11-28，v1.9.1）
+
+- 现象：真机换上红色主调的壁纸，应用颜色一点没变（仍是蓝紫）。
+- 定位（三条证据）：
+  1. `adb shell dumpsys wallpaper` → `isColorExtracted=false`（系统壁纸状态与 fallback 都是），`Lock wallpaper state` 为空 —— 这台 HyperOS 的 `WallpaperManagerService` 根本不提取壁纸配色；
+  2. `settings get secure theme_customization_overlay_packages` → `color_source=home_wallpaper` 但 `_applied_timestamp` 停在一个月前，且 `com.miui.wallpaper.overlay.customize` 处于禁用（`[ ]`）—— 颜色提取被交给了 MIUI 主题管线，而那层覆盖包被关掉了；
+  3. 应用日志 `WallpaperSeed: 系统未提供壁纸配色（ROM 未做颜色提取），沿用缓存 #90A8C8` —— `getWallpaperColors()` 恒为 null，代码静默回落到系统动态配色（固定蓝紫）。
+- 修复思路：自动跟随在这种 ROM 上无解（读壁纸文件要 `READ_EXTERNAL_STORAGE`，为一个配色去要相册权限不可接受），所以给一条显式兜底：
+  - `WallpaperSeed.systemWallpaperColorsAvailable(context)` 探测本机是否给壁纸配色；设置页据此显示原因 + 入口
+  - `WallpaperSeed.importWallpaperPalette(context, uri)`：系统照片选择器（`ActivityResultContracts.PickVisualMedia`，**不需要任何权限**）选一张壁纸图片 → 解码（按 2 的幂降采样到长边 ≈512px）→ `SeedScheme.dominantPalette(pixels)` 抽色 → 存 prefs 并标记 `wallpaper_from_image`
+  - `resolveWallpaperPalette` 优先返回图片取色的缓存，系统配色不再覆盖它
+  - `wallpaperPaletteVersion`（Compose 全局 `mutableIntStateOf`）：照片选择器返回时不触发 `ON_RESUME`，靠它通知主题重读缓存
+- `SeedScheme.dominantPalette`：LCh 里 24 个色相桶、以彩度为权重投票，跳过 L<12/94 与彩度<8 的像素；主色取票数最高桶，次/第三色再挑与已有色相隔 ≥35° 的桶；彩色像素少于 0.5% 返回 null（灰阶图不硬猜）
+- 验证：5 项新单测（纯红→红、三色图次色隔开、灰阶→null、全透明→null、大面积色胜出）；真机端到端 —— 选红色图片后日志 `图片取色 P=#C81E28`，紧接着整个界面变红（日历/设置/导航全部换色），点「恢复自动」回落
+- 坑：用 adb 点系统照片选择器时，`screencap` 生成的截图会被媒体库索引并排到最前，于是每次都选中了「自己截的图」（日志里能看出解码尺寸 150×333 = 1200×2670 降采样 8 倍）；调试时把截图写到 `/data/local/tmp` 而不是 `/sdcard`
 
 ## 3. 剩余事项（2026-10-24 按代码核对后重写）
 > 旧版本节停留在 S1 阶段。核对后确认已落地、可从待办移除的：S2/S3/S4 全部功能、伴侣头像（导入/中心裁切 512px/更换/移除）、
