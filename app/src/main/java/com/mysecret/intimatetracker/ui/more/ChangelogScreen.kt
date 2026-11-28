@@ -2,6 +2,11 @@ package com.mysecret.intimatetracker.ui.more
 
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
@@ -31,10 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.ui.component.EmptyState
@@ -112,20 +115,26 @@ private fun ChangeLogCard(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
+    val shape = MaterialTheme.shapes.large
+    val motion = MaterialTheme.motionScheme
+    val chevron by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "changelogChevron",
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .clickable(onClick = onToggle)
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "v${entry.version}",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMediumEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
@@ -143,10 +152,17 @@ private fun ChangeLogCard(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .size(20.dp)
-                    .rotate(if (expanded) 180f else 0f),
+                    .graphicsLayer { rotationZ = chevron },
             )
         }
-        AnimatedVisibility(visible = expanded) {
+        // 折叠展开改为弹簧高度 + 快节奏淡入淡出，点击后不再是生硬的线性伸缩
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(animationSpec = motion.defaultSpatialSpec()) +
+                fadeIn(animationSpec = motion.fastEffectsSpec()),
+            exit = shrinkVertically(animationSpec = motion.fastSpatialSpec()) +
+                fadeOut(animationSpec = motion.fastEffectsSpec()),
+        ) {
             Column(Modifier.padding(top = 10.dp)) {
                 entry.items.forEach { item ->
                     Row(Modifier.padding(vertical = 3.dp)) {

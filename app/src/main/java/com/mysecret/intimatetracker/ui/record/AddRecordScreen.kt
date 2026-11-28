@@ -3,9 +3,15 @@ package com.mysecret.intimatetracker.ui.record
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,12 +57,17 @@ import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Mood
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -69,12 +80,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -105,7 +117,7 @@ private val emojiGroups: List<Pair<String, List<String>>> = listOf(
     "趣味" to listOf("🎉", "🎂", "🎁", "🍷", "🍓", "🍒", "🍌", "🍕", "☕", "🌹", "🌸", "🌈", "🍀", "❄️", "🐱", "🐶", "👑"),
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AddRecordScreen(
     onClose: () -> Unit,
@@ -143,15 +155,36 @@ fun AddRecordScreen(
                     )
                 }
             }
-            TextButton(onClick = { viewModel.save(onClose) }) {
-                Text(stringResource(R.string.action_save))
+            // 小胶囊保存按钮：保存中显示 LoadingIndicator，避免整页被遮罩打断
+            FilledTonalButton(
+                onClick = { viewModel.save(onClose) },
+                enabled = !viewModel.saving,
+                shape = CircleShape,
+                // 主操作要够醒目：tonal 容器在深色壁纸配色下会和页面糊在一起，改用实底主色。
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+            ) {
+                if (viewModel.saving) {
+                    LoadingIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = LocalContentColor.current,
+                    )
+                    Spacer(Modifier.size(8.dp))
+                }
+                Text(
+                    text = stringResource(R.string.action_save),
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                )
             }
         },
     ) { modifier ->
         LazyColumn(
             modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (show(FormField.ICON)) item {
                 FormCard(stringResource(R.string.record_icon), Icons.Outlined.Mood) {
@@ -490,11 +523,11 @@ fun AddRecordScreen(
 private fun FormCard(title: String, icon: ImageVector? = null, content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 icon?.let {
                     Icon(
@@ -507,11 +540,10 @@ private fun FormCard(title: String, icon: ImageVector? = null, content: @Composa
                 }
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleLargeEmphasized,
                 )
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             content()
         }
     }
@@ -521,7 +553,12 @@ private fun FormCard(title: String, icon: ImageVector? = null, content: @Composa
 private fun EmojiPickerDialog(onDismiss: () -> Unit, onSelect: (String) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.record_icon)) },
+        title = {
+            Text(
+                text = stringResource(R.string.record_icon),
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+            )
+        },
         text = {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(6),
@@ -533,7 +570,7 @@ private fun EmojiPickerDialog(onDismiss: () -> Unit, onSelect: (String) -> Unit)
                     item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                         Text(
                             text = group,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMediumEmphasized,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 4.dp),
                         )
@@ -543,6 +580,7 @@ private fun EmojiPickerDialog(onDismiss: () -> Unit, onSelect: (String) -> Unit)
                             text = emoji,
                             style = MaterialTheme.typography.headlineSmall,
                             modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable { onSelect(emoji) }
                                 .padding(8.dp),
                         )
@@ -576,25 +614,64 @@ private fun PartnerChips(
     onToggle: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val motion = MaterialTheme.motionScheme
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         partners.forEach { chip ->
             val isSelected = chip.id in selected
+            // 选中时圆角撑成胶囊、底色切到 secondaryContainer，全部走主题动效曲线
+            val radius by animateDpAsState(
+                targetValue = if (isSelected) 20.dp else 12.dp,
+                animationSpec = motion.defaultSpatialSpec(),
+                label = "partnerChipRadius",
+            )
+            val container by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                animationSpec = motion.defaultEffectsSpec(),
+                label = "partnerChipContainer",
+            )
+            val contentColor by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                animationSpec = motion.defaultEffectsSpec(),
+                label = "partnerChipContent",
+            )
+            val borderColor by animateColorAsState(
+                targetValue = if (isSelected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant,
+                animationSpec = motion.defaultEffectsSpec(),
+                label = "partnerChipBorder",
+            )
+            val shape = RoundedCornerShape(radius)
+            val interactionSource = remember { MutableInteractionSource() }
+            val pressed by interactionSource.collectIsPressedAsState()
+            val scale by animateFloatAsState(
+                targetValue = if (pressed) 0.96f else 1f,
+                animationSpec = motion.defaultSpatialSpec(),
+                label = "partnerChipScale",
+            )
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(
-                        width = 1.dp,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant
-                        },
-                        shape = RoundedCornerShape(12.dp),
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(shape)
+                    .background(container)
+                    .border(width = 1.dp, color = borderColor, shape = shape)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = LocalIndication.current,
+                        onClick = { onToggle(chip.id) },
                     )
-                    .clickable { onToggle(chip.id) }
                     .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -625,11 +702,7 @@ private fun PartnerChips(
                 Text(
                     text = chip.name,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
+                    color = contentColor,
                 )
             }
         }
@@ -684,7 +757,7 @@ private fun SimplifiedInputSheet(
                 ) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
                         modifier = Modifier.weight(1f),
                     )
                     Switch(

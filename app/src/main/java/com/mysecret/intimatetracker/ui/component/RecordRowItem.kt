@@ -1,7 +1,11 @@
 package com.mysecret.intimatetracker.ui.component
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Favorite
@@ -25,13 +28,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -42,6 +47,9 @@ import java.io.File
 /**
  * 记录行：头像（伴侣头像 / 名字首字 / 无伴侣时爱心）+ 图标列 + 伴侣名 + 时长·地点·类型 + 星级 + 箭头。
  * 日历与历史共用。
+ *
+ * Expressive 化：圆角放大到主题 large；首次出现时用 spring 从略小、透明淡入到位；
+ * 按下时整卡缩一点、底色深一档（尺寸交给 [pressScale]，颜色用 fastEffects 过渡）。
  */
 @Composable
 fun RecordRowItem(
@@ -53,6 +61,7 @@ fun RecordRowItem(
     val record = row.record
     val context = LocalContext.current
     val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
     val hasPartner = row.partnerList.isNotEmpty()
     val title = if (hasPartner) row.partnerList.joinToString("、") else "时刻"
     val subtitle = buildList {
@@ -61,13 +70,41 @@ fun RecordRowItem(
         row.typeList.firstOrNull()?.let { add(it) }
     }.joinToString(" · ")
 
-    val shape = RoundedCornerShape(20.dp)
+    val containerColor by animateColorAsState(
+        targetValue = if (pressed) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "recordRowContainer",
+    )
+
+    // 进入动画：Lazy 列表里第一次组合时从 0 淡入、0.96 倍放大到位；关掉系统动画时直接显示。
+    // 用 fastSpatial 让滚动时新出现的行很快到位，不会显得拖沓。
+    val animationsEnabled = rememberAnimationsEnabled()
+    val enterProgress = remember { Animatable(if (animationsEnabled) 0f else 1f) }
+    val enterSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    LaunchedEffect(Unit) {
+        if (animationsEnabled && enterProgress.value < 1f) {
+            enterProgress.animateTo(targetValue = 1f, animationSpec = enterSpec)
+        }
+    }
+
     Card(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().pressScale(interactionSource),
-        shape = shape,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = enterProgress.value
+                val enterScale = 0.96f + 0.04f * enterProgress.value
+                scaleX = enterScale
+                scaleY = enterScale
+            }
+            .pressScale(interactionSource),
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
         interactionSource = interactionSource,
     ) {
         Row(
@@ -90,7 +127,7 @@ fun RecordRowItem(
                     )
                     hasPartner -> Text(
                         text = row.partnerList.first().take(1),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     else -> Icon(
@@ -120,8 +157,8 @@ fun RecordRowItem(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    // 强调体代替「字号 + 手写 SemiBold」：层级更明确，也不和主题字重打架。
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -154,8 +191,7 @@ fun RecordRowItem(
                     )
                     Text(
                         text = stars.toString(),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleSmallEmphasized,
                     )
                 }
                 Spacer(Modifier.size(4.dp))

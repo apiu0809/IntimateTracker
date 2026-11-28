@@ -13,10 +13,14 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.History
@@ -29,11 +33,14 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -128,14 +135,17 @@ fun AppNav() {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val isTabRoute = tabs.any { it.route == currentRoute }
+    // M3 Expressive 的动效语言：位移/尺寸走 spatial，透明度与颜色走 effects。
+    val motion = MaterialTheme.motionScheme
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
-        Box(Modifier.fillMaxSize().padding(innerPadding)) {
+        Box(Modifier.fillMaxSize()) {
             SharedTransitionLayout(
                 modifier = Modifier
                     .fillMaxSize()
+                    .padding(innerPadding)
                     .zIndex(if (isTabRoute) 0f else 1f),
             ) {
             val sharedScope = this
@@ -151,10 +161,10 @@ fun AppNav() {
                             fadeIn(tween(TAB_FADE_IN, delayMillis = TAB_FADE_OUT))
                         to in secondaryRoutes ->
                             slideInHorizontally(
-                                animationSpec = tween(PAGE_SLIDE, easing = FastOutSlowInEasing),
+                                animationSpec = motion.defaultSpatialSpec(),
                                 initialOffsetX = { it },
-                            ) + fadeIn(tween(220))
-                        else -> fadeIn(tween(180))
+                            ) + fadeIn(motion.fastEffectsSpec())
+                        else -> fadeIn(motion.fastEffectsSpec())
                     }
                 },
                 exitTransition = {
@@ -165,7 +175,7 @@ fun AppNav() {
                         from in tabRoutes && to in editorRoutes -> ExitTransition.None
                         from in tabRoutes -> fadeOut(tween(TAB_FADE_OUT))
                         else -> slideOutHorizontally(
-                            animationSpec = tween(PAGE_SLIDE, easing = FastOutSlowInEasing),
+                            animationSpec = motion.defaultSpatialSpec(),
                             targetOffsetX = { -it / 4 },
                         ) + fadeOut(tween(160))
                     }
@@ -179,7 +189,7 @@ fun AppNav() {
                             fadeIn(tween(TAB_FADE_IN, delayMillis = TAB_FADE_OUT))
                         from in secondaryRoutes && to in tabRoutes -> fadeIn(tween(200))
                         else -> slideInHorizontally(
-                            animationSpec = tween(PAGE_SLIDE, easing = FastOutSlowInEasing),
+                            animationSpec = motion.defaultSpatialSpec(),
                             initialOffsetX = { -it / 4 },
                         ) + fadeIn(tween(200))
                     }
@@ -189,7 +199,7 @@ fun AppNav() {
                     val to = targetState.destination.route
                     when {
                         from in secondaryRoutes -> slideOutHorizontally(
-                            animationSpec = tween(PAGE_SLIDE, easing = FastOutSlowInEasing),
+                            animationSpec = motion.defaultSpatialSpec(),
                             targetOffsetX = { it },
                         ) + fadeOut(tween(180))
                         from in tabRoutes && to in tabRoutes -> fadeOut(tween(TAB_FADE_OUT))
@@ -224,17 +234,17 @@ fun AppNav() {
                 )
             }
             composable(Routes.PARTNER_NEW,
-                enterTransition = { slideInVertically(tween(220), initialOffsetY = { it }) },
-                exitTransition = { ExitTransition.None },
-                popEnterTransition = { EnterTransition.None },
-                popExitTransition = { slideOutVertically(tween(220), targetOffsetY = { it }) },) {
+                enterTransition = { slideInVertically(animationSpec = motion.fastSpatialSpec(), initialOffsetY = { it }) },
+                        exitTransition = { ExitTransition.None },
+                        popEnterTransition = { EnterTransition.None },
+                popExitTransition = { slideOutVertically(animationSpec = motion.fastSpatialSpec(), targetOffsetY = { it }) },) {
                 PartnerEditScreen(partnerId = null, onDone = { navController.popBackStack() })
             }
             composable(Routes.PARTNER_EDIT,
-                enterTransition = { slideInVertically(tween(220), initialOffsetY = { it }) },
-                exitTransition = { ExitTransition.None },
-                popEnterTransition = { EnterTransition.None },
-                popExitTransition = { slideOutVertically(tween(220), targetOffsetY = { it }) },) { entry ->
+                enterTransition = { slideInVertically(animationSpec = motion.fastSpatialSpec(), initialOffsetY = { it }) },
+                        exitTransition = { ExitTransition.None },
+                        popEnterTransition = { EnterTransition.None },
+                popExitTransition = { slideOutVertically(animationSpec = motion.fastSpatialSpec(), targetOffsetY = { it }) },) { entry ->
                 PartnerEditScreen(
                     partnerId = entry.arguments?.getString("partnerId"),
                     onDone = { navController.popBackStack() },
@@ -243,10 +253,10 @@ fun AppNav() {
                 )
             }
             composable(Routes.RECORD_NEW,
-                enterTransition = { slideInVertically(tween(220), initialOffsetY = { it }) },
-                exitTransition = { ExitTransition.None },
-                popEnterTransition = { EnterTransition.None },
-                popExitTransition = { slideOutVertically(tween(220), targetOffsetY = { it }) },) {
+                enterTransition = { slideInVertically(animationSpec = motion.fastSpatialSpec(), initialOffsetY = { it }) },
+                        exitTransition = { ExitTransition.None },
+                        popEnterTransition = { EnterTransition.None },
+                popExitTransition = { slideOutVertically(animationSpec = motion.fastSpatialSpec(), targetOffsetY = { it }) },) {
                 AddRecordScreen(onClose = { navController.popBackStack() })
             }
             composable(Routes.PREFS) {
@@ -273,10 +283,10 @@ fun AppNav() {
                 WebDavSettingsScreen(onBack = { navController.popBackStack() })
             }
             composable(Routes.RECORD_DETAIL,
-                enterTransition = { slideInVertically(tween(220), initialOffsetY = { it }) },
-                exitTransition = { ExitTransition.None },
-                popEnterTransition = { EnterTransition.None },
-                popExitTransition = { slideOutVertically(tween(220), targetOffsetY = { it }) },) { entry ->
+                enterTransition = { slideInVertically(animationSpec = motion.fastSpatialSpec(), initialOffsetY = { it }) },
+                        exitTransition = { ExitTransition.None },
+                        popEnterTransition = { EnterTransition.None },
+                popExitTransition = { slideOutVertically(animationSpec = motion.fastSpatialSpec(), targetOffsetY = { it }) },) { entry ->
                 val id = entry.arguments?.getString("recordId").orEmpty()
                 RecordDetailScreen(
                     onBack = { navController.popBackStack() },
@@ -284,10 +294,10 @@ fun AppNav() {
                 )
             }
             composable(Routes.RECORD_EDIT,
-                enterTransition = { slideInVertically(tween(220), initialOffsetY = { it }) },
-                exitTransition = { ExitTransition.None },
-                popEnterTransition = { EnterTransition.None },
-                popExitTransition = { slideOutVertically(tween(220), targetOffsetY = { it }) },) {
+                enterTransition = { slideInVertically(animationSpec = motion.fastSpatialSpec(), initialOffsetY = { it }) },
+                        exitTransition = { ExitTransition.None },
+                        popEnterTransition = { EnterTransition.None },
+                popExitTransition = { slideOutVertically(animationSpec = motion.fastSpatialSpec(), targetOffsetY = { it }) },) {
                 AddRecordScreen(onClose = { navController.popBackStack() })
             }
             composable(Routes.DICTIONARY) { entry ->
@@ -300,8 +310,10 @@ fun AppNav() {
             }
             AnimatedVisibility(
                 visible = isTabRoute,
-                enter = fadeIn(tween(180)) + slideInVertically(tween(240)) { it / 5 },
-                exit = fadeOut(tween(120)) + slideOutVertically(tween(160)) { it / 5 },
+                enter = fadeIn(motion.fastEffectsSpec()) +
+                    slideInVertically(motion.defaultSpatialSpec()) { it / 5 },
+                exit = fadeOut(motion.fastEffectsSpec()) +
+                    slideOutVertically(motion.fastSpatialSpec()) { it / 5 },
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 BottomBar(
@@ -319,38 +331,51 @@ private fun BottomBar(
     navController: NavHostController,
     modifier: Modifier = Modifier,
 ) {
-    NavigationBar(
-        modifier = modifier.navigationBarsPadding(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    // 表达式的底部导航：整条是顶角大圆角的浮起容器，自身延伸到手势区，
+    // 让 Surface 的底色铺满系统导航条，而不是在下面留一条背景色。
+    // 条目仍用 NavigationBar 的实现 —— ShortNavigationBar 在当前版本只渲染选中项。
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        tonalElevation = 3.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        tabs.forEach { tab ->
-            NavigationBarItem(
-                selected = currentRoute == tab.route,
-                onClick = {
-                    if (currentRoute != tab.route) {
-                        navController.navigate(tab.route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
+        NavigationBar(
+            modifier = Modifier.navigationBarsPadding(),
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ) {
+            tabs.forEach { tab ->
+                val selected = currentRoute == tab.route
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = {
+                        if (currentRoute != tab.route) {
+                            navController.navigate(tab.route) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
                         }
-                    }
-                },
-                icon = { Icon(tab.icon, contentDescription = null) },
-                label = {
-                    Text(
-                        text = stringResource(tab.labelRes),
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-            )
+                    },
+                    icon = { Icon(tab.icon, contentDescription = null) },
+                    label = {
+                        Text(
+                            text = stringResource(tab.labelRes),
+                            style = MaterialTheme.typography.labelMediumEmphasized,
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                )
+            }
         }
     }
 }

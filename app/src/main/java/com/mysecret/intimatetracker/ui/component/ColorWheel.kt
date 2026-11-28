@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,10 +17,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,6 +71,9 @@ fun ColorWheel(
     LaunchedEffect(tone) { wheel = withContext(Dispatchers.Default) { renderWheel(tone) } }
 
     val haptics = LocalHapticFeedback.current
+    // 外圈光晕与描边都取主题色：色轮和背景之间多一层过渡，浅色/深色主题下都能自己适配。
+    val glowColor = MaterialTheme.colorScheme.primary
+    val ringColor = MaterialTheme.colorScheme.outline
 
     fun report(position: Offset, canvas: Size) {
         val radius = minOf(canvas.width, canvas.height) / 2f
@@ -103,9 +109,34 @@ fun ColorWheel(
     ) {
         Canvas(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
             val image = wheel ?: return@Canvas
+            val centre = Offset(size.width / 2f, size.height / 2f)
+            val radius = minOf(size.width, size.height) / 2f
+            // 主色在最外圈收成一层柔光，像光从色轮边缘渗出来。
+            // 只画在圆盘外缘之外，手势落点仍按原来的画布半径换算，交互不变。
+            drawCircle(
+                brush = Brush.radialGradient(
+                    // 两端用同一个主色的全透明版本，避免透明黑参与插值后出现一圈脏色。
+                    colorStops = arrayOf(
+                        0.86f to glowColor.copy(alpha = 0f),
+                        0.96f to glowColor.copy(alpha = 0.30f),
+                        1f to glowColor.copy(alpha = 0f),
+                    ),
+                    center = centre,
+                    radius = radius * 1.06f,
+                ),
+                radius = radius * 1.06f,
+                center = centre,
+            )
             drawImage(
                 image = image,
                 dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt()),
+            )
+            // 一圈细描边把羽化边缘收住，无论背后是纯黑还是浅色背景，圆盘轮廓都清楚。
+            drawCircle(
+                color = ringColor.copy(alpha = 0.35f),
+                radius = radius - 0.5.dp.toPx(),
+                center = centre,
+                style = Stroke(width = 1.dp.toPx()),
             )
             drawThumb(hue, chroma, dark)
         }

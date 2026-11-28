@@ -1,6 +1,10 @@
 package com.mysecret.intimatetracker.ui.more
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,13 +40,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.repo.DictionaryKind
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
-import com.mysecret.intimatetracker.ui.component.SectionHeader
+import com.mysecret.intimatetracker.ui.component.pressScale
 
 @Composable
 fun MoreScreen(
@@ -69,7 +74,7 @@ fun MoreScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
         ) {
-            SectionHeader(stringResource(R.string.more_browse))
+            MoreSectionLabel(stringResource(R.string.more_browse))
             MoreRow(Icons.Outlined.LocalLaundryService, stringResource(R.string.dict_position)) {
                 onOpenDictionary(DictionaryKind.POSITION)
             }
@@ -83,7 +88,7 @@ fun MoreScreen(
                 onOpenDictionary(DictionaryKind.TOY)
             }
 
-            SectionHeader(stringResource(R.string.more_app))
+            MoreSectionLabel(stringResource(R.string.more_app))
             MoreRow(Icons.Outlined.Settings, prefsLabel, onOpenPrefs)
             MoreRow(Icons.Outlined.Lock, lockLabel) { showLockDialog = true }
             MoreRow(Icons.Outlined.CloudUpload, webdavLabel, onOpenWebDav)
@@ -174,25 +179,53 @@ fun MoreScreen(
     }
 }
 
+/** 分组标题：强调版 labelMedium，弱化但不失层次。 */
+@Composable
+private fun MoreSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMediumEmphasized,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 20.dp, top = 24.dp, bottom = 4.dp),
+    )
+}
+
 @Composable
 private fun MoreRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 15.dp),
+            .padding(horizontal = 8.dp)
+            .pressScale(interactionSource)
+            .clip(MaterialTheme.shapes.large)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp),
-        )
-        Spacer(Modifier.width(16.dp))
+        // 图标放进圆角底片里，行距加大后视觉重心更稳
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMediumEmphasized,
             modifier = Modifier.weight(1f),
         )
         Icon(

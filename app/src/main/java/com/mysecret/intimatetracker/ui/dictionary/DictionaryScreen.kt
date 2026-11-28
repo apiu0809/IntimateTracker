@@ -2,8 +2,9 @@ package com.mysecret.intimatetracker.ui.dictionary
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -127,6 +129,7 @@ fun DictionaryScreen(
     val deletedItems by viewModel.deletedItems.collectAsStateWithLifecycle()
     var editor by remember { mutableStateOf<EditorRequest?>(null) }
     val pendingDelete = viewModel.pendingDelete
+    val motion = MaterialTheme.motionScheme
 
     ScreenScaffold(title = stringResource(kind.titleRes()), onBack = onBack) { modifier ->
         Box(modifier = modifier.fillMaxSize()) {
@@ -134,7 +137,10 @@ fun DictionaryScreen(
             // 否则即使在用项全被删光，也要把底部的「已删除」区露出来，否则没法恢复。
             AnimatedContent(
                 targetState = items.isEmpty() && deletedItems.isEmpty(),
-                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                transitionSpec = {
+                    fadeIn(animationSpec = motion.defaultEffectsSpec()) togetherWith
+                        fadeOut(animationSpec = motion.fastEffectsSpec())
+                },
                 modifier = Modifier.fillMaxSize(),
                 label = "dictionaryContent",
             ) { empty ->
@@ -447,9 +453,10 @@ private fun DeletedDictionarySection(
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(200),
+        animationSpec = motion.defaultSpatialSpec(),
         label = "deletedChevron",
     )
 
@@ -468,7 +475,7 @@ private fun DeletedDictionarySection(
         ) {
             Text(
                 text = stringResource(R.string.deleted_section, items.size),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLargeEmphasized,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
@@ -481,16 +488,17 @@ private fun DeletedDictionarySection(
                     .graphicsLayer { rotationZ = chevronRotation },
             )
         }
+        // 展开/收起走主题 motionScheme：弹簧高度 + 快节奏淡入淡出
         AnimatedVisibility(
             visible = expanded,
             enter = expandVertically(
-                animationSpec = tween(200),
+                animationSpec = motion.defaultSpatialSpec(),
                 expandFrom = Alignment.Top,
-            ) + fadeIn(tween(160)),
+            ) + fadeIn(animationSpec = motion.fastEffectsSpec()),
             exit = shrinkVertically(
-                animationSpec = tween(180),
+                animationSpec = motion.fastSpatialSpec(),
                 shrinkTowards = Alignment.Top,
-            ) + fadeOut(tween(120)),
+            ) + fadeOut(animationSpec = motion.fastEffectsSpec()),
         ) {
             Column {
                 items.forEach { item ->
@@ -554,33 +562,48 @@ private fun DictionaryRow(
     shift: Float,
     onClick: () -> Unit,
 ) {
-    val cardShape = RoundedCornerShape(18.dp)
+    // 卡片圆角、被拿起时的阴影与放大都跟主题 token / motionScheme 走
+    val cardShape = MaterialTheme.shapes.large
+    val motion = MaterialTheme.motionScheme
     val interactionSource = remember { MutableInteractionSource() }
+    val elevation by animateDpAsState(
+        targetValue = if (dragging) 14.dp else 0.dp,
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "dictRowElevation",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (dragging) 1.02f else 1f,
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "dictRowScale",
+    )
+    val container by animateColorAsState(
+        targetValue = if (dragging) {
+            MaterialTheme.colorScheme.surfaceVariant
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        animationSpec = motion.defaultEffectsSpec(),
+        label = "dictRowContainer",
+    )
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(RowHeight)
             .zIndex(if (dragging) 1f else 0f)
-            // 这一层只负责位移：阴影必须长在「卡片」上，不能长在整行上。
+            // 这一层只负责位移与缩放：阴影必须长在「卡片」上，不能长在整行上。
             // 行比卡片大（左右各 16dp 内边距、上下各 5dp），拿整行当阴影轮廓时
             // 投影是行边界的直角矩形，会在卡片四周露出一圈方角的灰边。
-            .graphicsLayer { translationY = shift }
+            .graphicsLayer {
+                translationY = shift
+                scaleX = scale
+                scaleY = scale
+            }
             .padding(horizontal = 16.dp, vertical = 5.dp)
             .pressScale(interactionSource, pressedScale = if (dragging) 1f else 0.98f)
-            .then(
-                if (dragging) {
-                    // shadow() 默认 clip = true，圆角形状才会写进 RenderNode 的 outline，
-                    // 投影跟着 18dp 圆角走；只设 shadowElevation 不 clip 时投影仍是直角矩形。
-                    Modifier.shadow(elevation = 12.dp, shape = cardShape)
-                } else {
-                    Modifier
-                },
-            )
+            .shadow(elevation = elevation, shape = cardShape)
             .clip(cardShape)
-            .background(
-                if (dragging) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surfaceContainer,
-            )
+            .background(container)
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
@@ -595,7 +618,7 @@ private fun DictionaryRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.name,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLargeEmphasized,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -610,12 +633,19 @@ private fun DictionaryRow(
                     )
                 }
             }
-            // 拖动手柄：按住即拖，无需长按
-            Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            // 拖动手柄：按住即拖，无需长按；胶囊底让可拖动区域更明确
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 10.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
                 Icon(
                     Icons.Filled.DragHandle,
                     contentDescription = stringResource(R.string.dict_drag_handle),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -646,13 +676,13 @@ private fun DictionaryEditorDialog(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
-            shape = RoundedCornerShape(28.dp),
+            shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 22.dp)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(18.dp))
@@ -690,10 +720,13 @@ private fun DictionaryEditorDialog(
                     Button(
                         onClick = { onSave(name, note, intensity) },
                         enabled = name.isNotBlank(),
-                        shape = RoundedCornerShape(50),
+                        shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 26.dp, vertical = 12.dp),
                     ) {
-                        Text(stringResource(R.string.action_save))
+                        Text(
+                            text = stringResource(R.string.action_save),
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                        )
                     }
                 }
             }

@@ -8,13 +8,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -25,7 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -37,6 +39,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WebDavSettingsScreen(
     onBack: () -> Unit,
@@ -56,6 +59,7 @@ fun WebDavSettingsScreen(
                 label = { Text("服务器地址") },
                 placeholder = { Text("https://example.com/dav") },
                 singleLine = true,
+                shape = MaterialTheme.shapes.large,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -64,6 +68,7 @@ fun WebDavSettingsScreen(
                 onValueChange = viewModel::onUserChange,
                 label = { Text("账号") },
                 singleLine = true,
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
@@ -71,6 +76,7 @@ fun WebDavSettingsScreen(
                 onValueChange = viewModel::onPasswordChange,
                 label = { Text("密码") },
                 singleLine = true,
+                shape = MaterialTheme.shapes.large,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -79,6 +85,7 @@ fun WebDavSettingsScreen(
                 OutlinedButton(
                     onClick = viewModel::testConnection,
                     enabled = !viewModel.busy && viewModel.url.isNotBlank(),
+                    shape = CircleShape,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text("测试连接")
@@ -86,6 +93,7 @@ fun WebDavSettingsScreen(
                 Button(
                     onClick = viewModel::syncNow,
                     enabled = !viewModel.busy && viewModel.url.isNotBlank(),
+                    shape = CircleShape,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text("立即同步")
@@ -93,8 +101,15 @@ fun WebDavSettingsScreen(
             }
 
             if (viewModel.busy) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CircularProgressIndicator(modifier = Modifier.height(20.dp))
+                // 同步中：Expressive LoadingIndicator，形状随帧变形
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LoadingIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     Text("处理中…", style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -116,8 +131,7 @@ fun WebDavSettingsScreen(
 
             Text(
                 text = stringResource(R.string.webdav_auto_section),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMediumEmphasized,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -137,7 +151,7 @@ fun WebDavSettingsScreen(
             if (viewModel.autoEnabled) {
                 Text(
                     text = stringResource(R.string.webdav_auto_interval),
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -151,6 +165,7 @@ fun WebDavSettingsScreen(
                             selected = viewModel.intervalMinutes == minutes,
                             onClick = { viewModel.updateInterval(minutes) },
                             label = { Text(stringResource(labelRes)) },
+                            shape = MaterialTheme.shapes.small,
                         )
                     }
                 }

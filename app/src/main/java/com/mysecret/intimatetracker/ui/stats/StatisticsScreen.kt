@@ -1,15 +1,16 @@
 package com.mysecret.intimatetracker.ui.stats
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.border
@@ -29,7 +30,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.Card
@@ -42,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,8 +56,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -68,6 +73,7 @@ import com.mysecret.intimatetracker.data.repo.NamedCount
 import com.mysecret.intimatetracker.data.repo.StatsSnapshot
 import com.mysecret.intimatetracker.ui.component.EmptyState
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
+import com.mysecret.intimatetracker.ui.component.pressScale
 import com.mysecret.intimatetracker.ui.component.rememberAnimationsEnabled
 import kotlin.math.roundToInt
 
@@ -93,19 +99,45 @@ fun StatisticsScreen(viewModel: StatisticsViewModel = hiltViewModel()) {
     var showCustomRange by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val scope = rememberCoroutineScope()
+    val motion = MaterialTheme.motionScheme
 
     ScreenScaffold(title = stringResource(R.string.stats_title)) { modifier ->
         Column(modifier = modifier.fillMaxSize()) {
+            // 可滚动主标签：选中指示器改为粗胶囊，位移/宽度与切换滚动都交给主题 motionScheme
             PrimaryScrollableTabRow(
                 selectedTabIndex = pagerState.currentPage,
                 edgePadding = 12.dp,
                 containerColor = MaterialTheme.colorScheme.background,
+                indicator = {
+                    TabRowDefaults.PrimaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(
+                            selectedTabIndex = pagerState.currentPage,
+                            matchContentSize = true,
+                        ),
+                        width = Dp.Unspecified,
+                        height = 4.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = CircleShape,
+                    )
+                },
             ) {
                 tabs.forEachIndexed { index, tab ->
                     Tab(
                         selected = pagerState.currentPage == index,
-                        onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                        text = { Text(stringResource(tab.labelRes)) },
+                        onClick = {
+                            scope.launch {
+                                pagerState.animateScrollToPage(
+                                    page = index,
+                                    animationSpec = motion.defaultSpatialSpec(),
+                                )
+                            }
+                        },
+                        text = {
+                            Text(
+                                text = stringResource(tab.labelRes),
+                                style = MaterialTheme.typography.labelLargeEmphasized,
+                            )
+                        },
                     )
                 }
             }
@@ -210,35 +242,60 @@ private fun FilterChipBox(
     content: @Composable (() -> Unit) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val motion = MaterialTheme.motionScheme
+    val shape = MaterialTheme.shapes.large
+    val interactionSource = remember { MutableInteractionSource() }
+    // 展开时箭头翻半圈，收起时回正，跟随主题动效曲线
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "filterArrow",
+    )
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
-                .clickable { expanded = true }
+                .pressScale(interactionSource)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainer, shape)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                ) { expanded = true }
                 .padding(start = 16.dp, end = 12.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Text(text = label, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(end = 24.dp),
+            )
             Icon(
                 imageVector = Icons.Filled.ArrowDropDown,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.CenterEnd),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .graphicsLayer { rotationZ = arrowRotation },
             )
         }
         Text(
             text = caption,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmallEmphasized,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .offset(x = 12.dp, y = (-7).dp)
                 .background(MaterialTheme.colorScheme.background)
                 .padding(horizontal = 4.dp),
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = MaterialTheme.shapes.large,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
             content { expanded = false }
         }
     }
@@ -365,31 +422,36 @@ private fun StatCard(
     secondary: String?,
     modifier: Modifier = Modifier,
 ) {
+    val motion = MaterialTheme.motionScheme
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                style = MaterialTheme.typography.labelMediumEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (secondary != null) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = secondary,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                 )
             }
             Spacer(Modifier.height(6.dp))
+            // 数值切换保留计数翻牌，淡入淡出与位移改由主题动效曲线驱动
             AnimatedContent(
                 targetState = value,
                 transitionSpec = {
-                    (fadeIn(tween(200)) + slideInVertically(tween(220)) { it / 3 }) togetherWith
-                        (fadeOut(tween(120)) + slideOutVertically(tween(160)) { -it / 3 })
+                    (fadeIn(animationSpec = motion.defaultEffectsSpec()) +
+                        slideInVertically(animationSpec = motion.fastSpatialSpec()) { it / 3 }) togetherWith
+                        (fadeOut(animationSpec = motion.fastEffectsSpec()) +
+                            slideOutVertically(animationSpec = motion.fastSpatialSpec()) { -it / 3 })
                 },
                 label = "statValue",
             ) { shown ->
@@ -407,8 +469,7 @@ private fun StatCard(
 private fun SectionTitle(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
+        style = MaterialTheme.typography.titleSmallEmphasized,
         modifier = Modifier.padding(top = 8.dp),
     )
 }
@@ -444,13 +505,14 @@ private fun RankTab(total: Int, filled: Int, items: List<NamedCount>) {
 
 @Composable
 private fun RankRow(item: NamedCount) {
+    val motion = MaterialTheme.motionScheme
     val animationsEnabled = rememberAnimationsEnabled()
     var appeared by remember { mutableStateOf(!animationsEnabled) }
     LaunchedEffect(Unit) { appeared = true }
     val targetProgress = (item.percent / 100.0).toFloat().coerceIn(0f, 1f)
     val progress by animateFloatAsState(
         targetValue = if (appeared) targetProgress else 0f,
-        animationSpec = tween(500, easing = FastOutSlowInEasing),
+        animationSpec = motion.defaultSpatialSpec(),
         label = "rankProgress",
     )
     Column(Modifier.fillMaxWidth()) {
@@ -458,17 +520,22 @@ private fun RankRow(item: NamedCount) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(item.name, style = MaterialTheme.typography.bodyLarge)
+            Text(item.name, style = MaterialTheme.typography.bodyLargeEmphasized)
             Text(
                 text = "${item.count} · ${item.percent.roundToInt()}%",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(6.dp))
         LinearProgressIndicator(
             progress = { progress },
-            modifier = Modifier.fillMaxWidth().height(8.dp),
+            modifier = Modifier.fillMaxWidth().height(10.dp).clip(CircleShape),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            strokeCap = StrokeCap.Round,
+            gapSize = 0.dp,
+            drawStopIndicator = {},
         )
     }
 }
@@ -490,7 +557,7 @@ private fun InitiatorTab(snapshot: StatsSnapshot) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(28.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp)),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.small),
             ) {
                 snapshot.initiators.forEachIndexed { index, item ->
                     val weight = (item.count.toFloat() / total).coerceAtLeast(0.02f)
@@ -501,7 +568,7 @@ private fun InitiatorTab(snapshot: StatsSnapshot) {
                             .padding(1.dp)
                             .background(
                                 color = initiatorColor(index),
-                                shape = RoundedCornerShape(6.dp),
+                                shape = MaterialTheme.shapes.extraSmall,
                             ),
                     )
                 }
@@ -525,6 +592,7 @@ private fun BarTab(points: List<MonthPoint>, total: Int) {
         return
     }
     val max = points.maxOf { it.value }.coerceAtLeast(1)
+    val motion = MaterialTheme.motionScheme
     val animationsEnabled = rememberAnimationsEnabled()
     var appeared by remember { mutableStateOf(!animationsEnabled) }
     LaunchedEffect(Unit) { appeared = true }
@@ -535,8 +603,7 @@ private fun BarTab(points: List<MonthPoint>, total: Int) {
         item {
             Text(
                 text = stringResource(R.string.stats_total, total),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmallEmphasized,
             )
         }
         item {
@@ -556,20 +623,20 @@ private fun BarTab(points: List<MonthPoint>, total: Int) {
                     ) {
                         Text(
                             text = point.value.toString(),
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmallEmphasized,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         val targetFraction = point.value.toFloat() / max
                         val heightFraction by animateFloatAsState(
                             targetValue = if (appeared) targetFraction else 0f,
-                            animationSpec = tween(450, easing = FastOutSlowInEasing),
+                            animationSpec = motion.defaultSpatialSpec(),
                             label = "monthBarHeight",
                         )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height((160 * heightFraction).dp.coerceAtLeast(4.dp))
-                                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)),
+                                .background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.extraSmall),
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -588,6 +655,7 @@ private fun BarTab(points: List<MonthPoint>, total: Int) {
 private fun WeekdayChart(counts: List<Int>) {
     val labels = listOf("一", "二", "三", "四", "五", "六", "日")
     val max = counts.maxOrNull()?.coerceAtLeast(1) ?: 1
+    val motion = MaterialTheme.motionScheme
     val animationsEnabled = rememberAnimationsEnabled()
     var appeared by remember { mutableStateOf(!animationsEnabled) }
     LaunchedEffect(Unit) { appeared = true }
@@ -605,20 +673,20 @@ private fun WeekdayChart(counts: List<Int>) {
             ) {
                 Text(
                     text = value.toString(),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 val targetFraction = value.toFloat() / max
                 val fraction by animateFloatAsState(
                     targetValue = if (appeared) targetFraction else 0f,
-                    animationSpec = tween(450, easing = FastOutSlowInEasing),
+                    animationSpec = motion.defaultSpatialSpec(),
                     label = "weekdayBarHeight",
                 )
                 Box(
                     modifier = Modifier
                         .width(20.dp)
                         .height((110 * fraction).dp.coerceAtLeast(2.dp))
-                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)),
+                        .background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.extraSmall),
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(

@@ -7,10 +7,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.ui.draw.clip
@@ -34,10 +34,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -48,6 +48,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,7 +59,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -84,12 +84,16 @@ fun PartnerListScreen(
     viewModel: PartnerListViewModel = hiltViewModel(),
 ) {
     val state by viewModel.partners.collectAsStateWithLifecycle()
+    val motion = MaterialTheme.motionScheme
 
     ScreenScaffold(title = stringResource(R.string.partner_title)) { modifier ->
         Box(modifier = modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = state.active.isEmpty() && state.archived.isEmpty() && state.deleted.isEmpty(),
-                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                transitionSpec = {
+                    fadeIn(animationSpec = motion.defaultEffectsSpec()) togetherWith
+                        fadeOut(animationSpec = motion.fastEffectsSpec())
+                },
                 modifier = Modifier.fillMaxSize(),
                 label = "partnerListContent",
             ) { empty ->
@@ -110,7 +114,7 @@ fun PartnerListScreen(
                             PartnerRow(
                                 partner = partner,
                                 onClick = { onOpen(partner.id) },
-                                modifier = Modifier.animateItem(),
+                                modifier = itemAnimation(motion),
                                 sharedTransitionScope = sharedTransitionScope,
                                 animatedVisibilityScope = animatedVisibilityScope,
                             )
@@ -119,9 +123,9 @@ fun PartnerListScreen(
                             item {
                                 Text(
                                     text = "已归档（${state.archived.size}）",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelMediumEmphasized,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.animateItem().padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
+                                    modifier = itemAnimation(motion).padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
                                 )
                             }
                             items(state.archived, key = { it.id }) { partner ->
@@ -129,7 +133,7 @@ fun PartnerListScreen(
                                     partner = partner,
                                     onClick = { onOpen(partner.id) },
                                     archived = true,
-                                    modifier = Modifier.animateItem(),
+                                    modifier = itemAnimation(motion),
                                     sharedTransitionScope = sharedTransitionScope,
                                     animatedVisibilityScope = animatedVisibilityScope,
                                 )
@@ -139,9 +143,9 @@ fun PartnerListScreen(
                             item {
                                 Text(
                                     text = stringResource(R.string.deleted_section, state.deleted.size),
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelMediumEmphasized,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.animateItem().padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
+                                    modifier = itemAnimation(motion).padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
                                 )
                             }
                             items(state.deleted, key = { it.id }) { partner ->
@@ -149,7 +153,7 @@ fun PartnerListScreen(
                                     partner = partner,
                                     onRestore = { viewModel.restore(partner.id) },
                                     onPurge = { viewModel.askPurge(partner) },
-                                    modifier = Modifier.animateItem(),
+                                    modifier = itemAnimation(motion),
                                 )
                             }
                         }
@@ -199,7 +203,12 @@ private fun SharedTransitionScope.partnerAvatarModifier(
     renderInOverlayDuringTransition = true,
 )
 
-@OptIn(ExperimentalSharedTransitionApi::class)
+/** 列表项增删/换位统一走主题 motionScheme：弹簧位移 + 快节奏淡入淡出。 */
+private fun LazyItemScope.itemAnimation(motion: MotionScheme): Modifier = Modifier.animateItem(
+    fadeInSpec = motion.defaultEffectsSpec(),
+    placementSpec = motion.defaultSpatialSpec(),
+    fadeOutSpec = motion.fastEffectsSpec(),
+)@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun PartnerRow(
     partner: PartnerEntity,
@@ -217,7 +226,7 @@ private fun PartnerRow(
     } else {
         Modifier
     }
-    val shape = RoundedCornerShape(16.dp)
+    val shape = MaterialTheme.shapes.large
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().pressScale(interactionSource),
@@ -237,8 +246,7 @@ private fun PartnerRow(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = partner.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                 )
                 Text(
                     text = if (archived) {
@@ -269,14 +277,20 @@ private fun DeletedPartnerRow(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        shape = MaterialTheme.shapes.large,
+        // 已删除区用低饱和的 errorContainer 底，提示「这里可以恢复或彻底清除」
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.error.copy(alpha = 0.25f),
+        ),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f),
+        ),
     ) {
         Row(
             modifier = Modifier
                 .padding(horizontal = 16.dp, vertical = 10.dp)
-                .alpha(0.55f),
+                .alpha(0.62f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PartnerAvatar(partner.avatarPath, partner.name, 44.dp)
@@ -284,8 +298,7 @@ private fun DeletedPartnerRow(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = partner.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                 )
                 Text(
                     text = partner.relationshipType.label(),
@@ -431,12 +444,19 @@ fun PartnerEditScreen(
 
             if (partnerId != null) {
                 Spacer(Modifier.height(28.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // 归档/删除区：低饱和 errorContainer 底，与普通表单分组区分开
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.large)
+                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.32f))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.partner_archive),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleMediumEmphasized,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -510,11 +530,14 @@ fun PartnerEditScreen(
 @Composable
 private fun PartnerAvatar(avatarPath: String?, name: String, size: Dp, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    // 大头像用更大圆角，列表头像用中等圆角；描边与文字色都取自主题强调色
+    val shape = if (size >= 80.dp) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.medium
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), shape),
         contentAlignment = Alignment.Center,
     ) {
         if (avatarPath != null) {
@@ -527,7 +550,7 @@ private fun PartnerAvatar(avatarPath: String?, name: String, size: Dp, modifier:
         } else {
             Text(
                 text = name.take(1).ifBlank { "?" },
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

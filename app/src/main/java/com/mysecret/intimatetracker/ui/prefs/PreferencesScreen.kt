@@ -3,6 +3,7 @@ package com.mysecret.intimatetracker.ui.prefs
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,6 +31,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -47,11 +50,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,7 +62,6 @@ import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.domain.ThemeMode
 import com.mysecret.intimatetracker.ui.component.ColorWheel
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
-import com.mysecret.intimatetracker.ui.component.SettingSegmented
 import com.mysecret.intimatetracker.ui.theme.SeedScheme
 import com.mysecret.intimatetracker.ui.theme.ThemeViewModel
 import com.mysecret.intimatetracker.ui.theme.cachedWallpaperSeed
@@ -86,6 +88,7 @@ fun PreferencesScreen(
 ) {
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
     val dark = rememberDarkTheme(prefs.mode)
+    val motion = MaterialTheme.motionScheme
     val storedSeed = prefs.seedArgb
     val seed = storedSeed ?: SeedScheme.DEFAULT_SEED
     val supportsDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -158,21 +161,31 @@ fun PreferencesScreen(
         ) {
             Text(
                 text = stringResource(R.string.prefs_appearance),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMediumEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
             )
 
             SettingLabel(stringResource(R.string.prefs_dark_mode))
-            SettingSegmented(
-                options = listOf(
-                    stringResource(R.string.prefs_mode_auto),
-                    stringResource(R.string.prefs_mode_light),
-                    stringResource(R.string.prefs_mode_dark),
-                ),
-                selectedIndex = prefs.mode.ordinal,
-                onSelect = { index -> viewModel.setMode(ThemeMode.entries[index]) },
+            // 明暗三态改用 ButtonGroup + ToggleButton：按压时宽度弹簧外扩，选中态整块填充
+            val modeLabels = listOf(
+                stringResource(R.string.prefs_mode_auto),
+                stringResource(R.string.prefs_mode_light),
+                stringResource(R.string.prefs_mode_dark),
             )
+            ButtonGroup(
+                overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                ThemeMode.entries.forEachIndexed { index, mode ->
+                    toggleableItem(
+                        checked = prefs.mode == mode,
+                        label = modeLabels[index],
+                        onCheckedChange = { viewModel.setMode(mode) },
+                        weight = 1f,
+                    )
+                }
+            }
 
             Spacer(Modifier.height(22.dp))
 
@@ -251,8 +264,10 @@ fun PreferencesScreen(
 
             AnimatedVisibility(
                 visible = wheelOpen && !prefs.dynamicColor,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
+                enter = fadeIn(animationSpec = motion.defaultEffectsSpec()) +
+                    expandVertically(animationSpec = motion.defaultSpatialSpec()),
+                exit = fadeOut(animationSpec = motion.fastEffectsSpec()) +
+                    shrinkVertically(animationSpec = motion.fastSpatialSpec()),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     ColorWheel(
@@ -294,8 +309,7 @@ fun PreferencesScreen(
 private fun SettingLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
+        style = MaterialTheme.typography.titleSmallEmphasized,
         modifier = modifier.padding(bottom = 8.dp),
     )
 }
@@ -312,13 +326,25 @@ private fun SourceSwatch(
     fill: Color? = null,
     content: @Composable () -> Unit = {},
 ) {
+    val motion = MaterialTheme.motionScheme
     val ring by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        animationSpec = motion.fastEffectsSpec(),
         label = "swatchRing",
+    )
+    // 选中时整枚圆点弹一下，用主题的物理弹簧曲线
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.06f else 1f,
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "swatchScale",
     )
     Box(
         modifier = Modifier
             .size(44.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .border(width = 2.dp, color = ring, shape = CircleShape)
             .padding(4.dp)
             .clip(CircleShape)
@@ -358,7 +384,7 @@ private fun AmoledToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.prefs_amoled),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMediumEmphasized,
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Spacer(Modifier.size(3.dp))
@@ -369,6 +395,7 @@ private fun AmoledToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
             )
         }
         Spacer(Modifier.size(8.dp))
+        // Switch 用它自己的 Expressive 默认样式（推入/弹出 + 图标位），不再覆写颜色
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

@@ -8,7 +8,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -62,7 +64,13 @@ val PlusJakarta = FontFamily(
 /** 当前主题强调色，供 Canvas 等非 Material 场景读取。 */
 val LocalAccentColor = staticCompositionLocalOf { Accent }
 
-private val AppTypography = Typography(
+/**
+ * 基线字体：尺寸沿用本项目调过的值（节奏卡等版面是按这些尺寸量出来的），
+ * 强调体在下面单独派生 —— M3 Expressive 的强调靠「更重一档 + 更紧的字距」。
+ */
+private val BaseTypography = Typography(
+    displayLarge = TextStyle(fontFamily = PlusJakarta, fontWeight = FontWeight.Bold, fontSize = 48.sp, lineHeight = 56.sp, letterSpacing = (-1.0).sp),
+    displayMedium = TextStyle(fontFamily = PlusJakarta, fontWeight = FontWeight.SemiBold, fontSize = 44.sp, lineHeight = 52.sp, letterSpacing = (-0.8).sp),
     displaySmall = TextStyle(fontFamily = PlusJakarta, fontWeight = FontWeight.SemiBold, fontSize = 40.sp, lineHeight = 46.sp, letterSpacing = (-0.6).sp),
     headlineLarge = TextStyle(fontFamily = PlusJakarta, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.4).sp),
     headlineMedium = TextStyle(fontFamily = PlusJakarta, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 30.sp, letterSpacing = (-0.3).sp),
@@ -78,13 +86,38 @@ private val AppTypography = Typography(
     labelSmall = TextStyle(fontFamily = PlusJakarta, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 15.sp),
 )
 
-/** 圆角整体放大一档，与卡片惯用的 20dp 对齐，观感更柔和。 */
+/** 强调体：字重上浮一档，大字收字距、小字略放字距，是 M3 Expressive 的「被强调」观感。 */
+private val AppTypography = BaseTypography.copy(
+    displayLargeEmphasized = BaseTypography.displayLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.6).sp),
+    displayMediumEmphasized = BaseTypography.displayMedium.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.3).sp),
+    displaySmallEmphasized = BaseTypography.displaySmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.0).sp),
+    headlineLargeEmphasized = BaseTypography.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp),
+    headlineMediumEmphasized = BaseTypography.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+    headlineSmallEmphasized = BaseTypography.headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+    titleLargeEmphasized = BaseTypography.titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.25).sp),
+    titleMediumEmphasized = BaseTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.15).sp),
+    titleSmallEmphasized = BaseTypography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+    bodyLargeEmphasized = BaseTypography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+    bodyMediumEmphasized = BaseTypography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+    bodySmallEmphasized = BaseTypography.bodySmall.copy(fontWeight = FontWeight.Medium),
+    labelLargeEmphasized = BaseTypography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+    labelMediumEmphasized = BaseTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+    labelSmallEmphasized = BaseTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+)
+
+/**
+ * 形状：在 M3 Expressive 的 token 之上再放大一档 —— 这套界面里卡片 / 面板 / 弹层
+ * 都靠圆角承载「柔软、可触摸」的观感。
+ */
 private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(30.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(32.dp),
+    largeIncreased = RoundedCornerShape(22.dp),
+    extraLargeIncreased = RoundedCornerShape(40.dp),
+    extraExtraLarge = RoundedCornerShape(48.dp),
 )
 
 /**
@@ -95,6 +128,7 @@ private val AppShapes = Shapes(
  * @param amoled 深色下是否把背景压成纯黑（OLED）
  * @param dynamicColor 是否跟随壁纸取色（仅 Android 12+，且优先级高于种子）
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun IntimateTrackerTheme(
     darkTheme: Boolean = true,
@@ -109,9 +143,9 @@ fun IntimateTrackerTheme(
     // 系统配色（Monet）/ 壁纸换了，方案就必须重算 —— 见 rememberPaletteRevision。
     val paletteRevision = rememberPaletteRevision(dynamic)
 
-    // 壁纸自己解出来的种子：先给上次缓存的值（首帧不闪），再在后台重算。
-    val wallpaperSeed by produceState(
-        initialValue = if (dynamic) cachedWallpaperSeed(context) else null,
+    // 壁纸自己解出来的配色：先给上次缓存的值（首帧不闪），再在后台重算。
+    val wallpaperPalette by produceState(
+        initialValue = if (dynamic) cachedWallpaperPalette(context) else null,
         dynamic,
         paletteRevision,
     ) {
@@ -119,15 +153,16 @@ fun IntimateTrackerTheme(
             value = null
             return@produceState
         }
-        resolveWallpaperSeed(context)?.let { value = it }
+        resolveWallpaperPalette(context)?.let { value = it }
     }
 
-    val scheme = remember(seed, darkTheme, amoled, dynamic, wallpaperSeed) {
-        val wallpaper = wallpaperSeed
+    val scheme = remember(seed, darkTheme, amoled, dynamic, wallpaperPalette) {
+        val wallpaper = wallpaperPalette
         val base = when {
             // 优先用壁纸自己的取色：不依赖 ROM 是否把壁纸喂给了 system_accent*。
-            dynamic && wallpaper != null -> SeedScheme.of(wallpaper, darkTheme)
-            // 读不到位图时，退回系统的动态配色（能用的机型上效果一样）。
+            dynamic && wallpaper != null ->
+                SeedScheme.of(wallpaper.primary, darkTheme, wallpaper.secondary, wallpaper.tertiary)
+            // 读不到壁纸配色时，退回系统的动态配色（能用的机型上效果一样）。
             dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
                 if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             else -> SeedScheme.of(seed, darkTheme)
@@ -149,8 +184,9 @@ fun IntimateTrackerTheme(
     }
 
     CompositionLocalProvider(LocalAccentColor provides scheme.primary) {
-        MaterialTheme(
+        MaterialExpressiveTheme(
             colorScheme = scheme,
+            motionScheme = MotionScheme.expressive(),
             typography = AppTypography,
             shapes = AppShapes,
             content = content,

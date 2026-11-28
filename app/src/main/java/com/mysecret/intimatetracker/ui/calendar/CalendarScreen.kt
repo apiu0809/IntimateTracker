@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -14,9 +15,12 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +71,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -140,6 +146,8 @@ fun CalendarScreen(
     var showRhythmCustomize by remember { mutableStateOf(false) }
     var showMonthPicker by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // 翻月标题/日历格的位移与淡入都走 expressive 的 spatial / effects 规格。
+    val motion = MaterialTheme.motionScheme
 
     LaunchedEffect(Unit) { viewModel.refreshRhythm() }
 
@@ -179,24 +187,23 @@ fun CalendarScreen(
                             transitionSpec = {
                                 val forward = targetState > initialState
                                 (
-                                    slideInHorizontally(tween(220)) { width ->
+                                    slideInHorizontally(motion.defaultSpatialSpec()) { width ->
                                         if (forward) width / 3 else -width / 3
-                                    } + fadeIn(tween(180))
+                                    } + fadeIn(motion.fastEffectsSpec())
                                     ) togetherWith (
-                                    slideOutHorizontally(tween(180)) { width ->
+                                    slideOutHorizontally(motion.fastSpatialSpec()) { width ->
                                         if (forward) -width / 3 else width / 3
-                                    } + fadeOut(tween(120))
+                                    } + fadeOut(motion.fastEffectsSpec())
                                     )
                             },
                             label = "monthTitle",
                         ) { month ->
                             Text(
                                 text = monthFormatter.format(month) + " ▾",
-                                style = MaterialTheme.typography.headlineMedium.copy(
+                                style = MaterialTheme.typography.headlineMediumEmphasized.copy(
                                     fontSize = 18.sp,
                                     lineHeight = 24.sp,
                                 ),
-                                fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clickable { showMonthPicker = true },
                             )
                         }
@@ -318,25 +325,24 @@ fun CalendarScreen(
                             ) {
                                 Text(
                                     text = dayFormatter.format(date),
-                                    style = MaterialTheme.typography.titleLarge.copy(
+                                    style = MaterialTheme.typography.titleLargeEmphasized.copy(
                                         fontSize = 15.sp,
                                         lineHeight = 20.sp,
                                     ),
-                                    fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
                                     text = stringResource(R.string.calendar_records_count, records.size),
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.labelMediumEmphasized,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             if (records.isEmpty()) {
                                 Text(
                                     text = stringResource(R.string.calendar_no_records),
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodyMediumEmphasized,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp, horizontal = 8.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 8.dp),
                                 )
                             } else {
                                 records.forEach { row ->
@@ -494,12 +500,38 @@ private fun FlowChips(content: @Composable androidx.compose.foundation.layout.Fl
 
 @Composable
 private fun FilterButton(count: Int, onClick: () -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "filterPress",
+    )
+    val container by animateColorAsState(
+        targetValue = if (count > 0) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        animationSpec = motion.fastEffectsSpec(),
+        label = "filterContainer",
+    )
+    val content = if (count > 0) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
     Row(
         modifier = Modifier
-            .height(38.dp)
+            .height(40.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(50))
-            .clickable(onClick = onClick)
+            .background(container, RoundedCornerShape(50))
+            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -507,13 +539,13 @@ private fun FilterButton(count: Int, onClick: () -> Unit) {
         Icon(
             imageVector = Icons.Outlined.FilterList,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = content,
             modifier = Modifier.size(19.dp),
         )
         Text(
             text = stringResource(R.string.calendar_filter),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelLargeEmphasized,
+            color = content,
         )
         if (count > 0) {
             Box(
@@ -524,7 +556,7 @@ private fun FilterButton(count: Int, onClick: () -> Unit) {
             ) {
                 Text(
                     text = count.toString(),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmallEmphasized,
                     color = MaterialTheme.colorScheme.onPrimary,
                 )
             }
@@ -564,7 +596,7 @@ private fun RhythmCard(
         band == RhythmBand.ALERT -> stringResource(R.string.calendar_ring_desc_over, "$bigNumber${unit.orEmpty()}")
         else -> stringResource(R.string.calendar_ring_desc, "$bigNumber${unit.orEmpty()}")
     }
-    val cardShape = RoundedCornerShape(12.dp)
+    val cardShape = MaterialTheme.shapes.extraLarge
 
     Card(
         onClick = onClick,
@@ -620,9 +652,8 @@ private fun RhythmCard(
                     }
                     Text(
                         text = bigNumber,
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineMediumEmphasized,
                         color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold,
                     )
                 }
                 Spacer(Modifier.size(16.dp))
@@ -805,15 +836,23 @@ private fun DayCell(
     val filterRing = ringColor
     // 点击时闪过的涟漪 / state layer 按圆角裁剪，避免整格方形高亮
     val tapShape = RoundedCornerShape(16.dp)
+    val motion = MaterialTheme.motionScheme
     val selectionColor by animateColorAsState(
         targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        animationSpec = tween(160),
+        animationSpec = motion.fastEffectsSpec(),
         label = "daySelectionColor",
     )
+    // 选中时用「方圆形」而不是正圆：表达式的日历把选中态当成一个有分量的块，
+    // 圆角随选中状态在 40%→70% 之间弹性变化。
     val selectionScale by animateFloatAsState(
-        targetValue = if (isSelected) 1f else 0.8f,
-        animationSpec = tween(180),
+        targetValue = if (isSelected) 1f else 0.72f,
+        animationSpec = motion.fastSpatialSpec(),
         label = "daySelectionScale",
+    )
+    val selectionCorner by animateDpAsState(
+        targetValue = if (isSelected) 9.dp else 14.dp,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "daySelectionCorner",
     )
 
     Column(
@@ -840,15 +879,23 @@ private fun DayCell(
                     .size(28.dp)
                     .drawBehind {
                         if (selectionColor.alpha > 0.01f) {
-                            drawCircle(
+                            val radius = size.minDimension / 2f * selectionScale
+                            drawRoundRect(
                                 color = selectionColor,
-                                radius = size.minDimension / 2f * selectionScale,
+                                cornerRadius = CornerRadius(
+                                    x = radius * (selectionCorner.value / 14f),
+                                    y = radius * (selectionCorner.value / 14f),
+                                ),
                             )
                         }
                     }
                     .then(
                         if (isToday) {
-                            Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                            Modifier.border(
+                                width = 1.5.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                                shape = if (isSelected) RoundedCornerShape(9.dp) else CircleShape,
+                            )
                         } else {
                             Modifier
                         },

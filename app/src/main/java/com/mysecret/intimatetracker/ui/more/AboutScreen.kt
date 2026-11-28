@@ -30,8 +30,9 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,7 +48,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -60,6 +60,7 @@ import com.mysecret.intimatetracker.ui.component.ScreenScaffold
 private const val DEVELOPER_URL = "https://github.com/apiu0809"
 private const val PROJECT_URL = "https://github.com/apiu0809/IntimateTracker"
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AboutScreen(
     onBack: () -> Unit,
@@ -103,7 +104,10 @@ fun AboutScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
         ) {
-            BrandBlock(tagline = stringResource(R.string.about_tagline))
+            BrandBlock(
+                versionName = versionName,
+                tagline = stringResource(R.string.about_tagline),
+            )
 
             SettingGroupLabel(stringResource(R.string.about_section_data))
             SettingRow(
@@ -141,9 +145,9 @@ fun AboutScreen(
                 onClick = { moreViewModel.checkUpdate(versionName) },
                 trailing = {
                     if (updateState is UpdateUiState.Checking) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
+                        LoadingIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     } else {
                         Chevron()
@@ -285,7 +289,7 @@ fun AboutScreen(
 }
 
 @Composable
-private fun BrandBlock(tagline: String) {
+private fun BrandBlock(versionName: String, tagline: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -301,10 +305,18 @@ private fun BrandBlock(tagline: String) {
         Spacer(Modifier.height(16.dp))
         Text(
             text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.headlineSmallEmphasized,
             color = MaterialTheme.colorScheme.onBackground,
         )
+        // 版本号用大一号的强调体，是这块品牌区里除应用名外最醒目的一行
+        if (versionName.isNotBlank()) {
+            Text(
+                text = stringResource(R.string.more_version, versionName),
+                style = MaterialTheme.typography.titleLargeEmphasized,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         Spacer(Modifier.height(6.dp))
         Text(
             text = tagline,

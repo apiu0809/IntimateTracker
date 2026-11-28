@@ -1,12 +1,13 @@
 package com.mysecret.intimatetracker.ui.history
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,8 +15,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,21 +27,20 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.FilterChip
-import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.Icons
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material3.FilledTonalToggleButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,10 +49,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,8 +64,8 @@ import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.db.RecordListRow
 import com.mysecret.intimatetracker.ui.component.AppBottomSheet
 import com.mysecret.intimatetracker.ui.component.RecordRowItem
-import com.mysecret.intimatetracker.ui.component.EmptyState
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
+import com.mysecret.intimatetracker.ui.component.rememberAnimationsEnabled
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -86,6 +87,7 @@ fun HistoryScreen(
 
     val pagerState = rememberPagerState(pageCount = { 2 })
     val scope = rememberCoroutineScope()
+    val motion = MaterialTheme.motionScheme
 
     ScreenScaffold(
         title = stringResource(R.string.history_title),
@@ -96,19 +98,30 @@ fun HistoryScreen(
         },
     ) { modifier ->
         Column(modifier = modifier.fillMaxSize()) {
-            PrimaryTabRow(
-                selectedTabIndex = pagerState.currentPage,
-                containerColor = MaterialTheme.colorScheme.background,
+            // 活动 / 相册：expressive 分段选择（FilledTonalToggleButton 自带按压形变）
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf(
                     stringResource(R.string.history_tab_activity),
                     stringResource(R.string.history_tab_album),
                 ).forEachIndexed { index, label ->
-                    Tab(
-                        selected = pagerState.currentPage == index,
-                        onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                        text = { Text(label) },
-                    )
+                    FilledTonalToggleButton(
+                        checked = pagerState.currentPage == index,
+                        onCheckedChange = { checked ->
+                            if (checked) scope.launch { pagerState.animateScrollToPage(index) }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                        )
+                    }
                 }
             }
 
@@ -119,12 +132,17 @@ fun HistoryScreen(
                 if (page == 0) {
                     AnimatedContent(
                         targetState = months.isEmpty(),
-                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                        transitionSpec = {
+                            fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                        },
                         modifier = Modifier.fillMaxSize(),
                         label = "historyActivity",
                     ) { empty ->
                         if (empty) {
-                            EmptyState(text = stringResource(R.string.history_empty))
+                            ExpressiveEmptyState(
+                                text = stringResource(R.string.history_empty),
+                                icon = Icons.Outlined.FavoriteBorder,
+                            )
                         } else {
                             ActivityList(months, onOpenRecord)
                         }
@@ -165,19 +183,59 @@ fun HistoryScreen(
     }
 }
 
+/**
+ * 空态：放大图标 + 强调体标题，图标与文字一起淡入 / 轻微放大。
+ * 系统关掉动画时直接到位。
+ */
+@Composable
+private fun ExpressiveEmptyState(text: String, icon: ImageVector) {
+    val motion = MaterialTheme.motionScheme
+    val animations = rememberAnimationsEnabled()
+    val alpha = remember { Animatable(if (animations) 0f else 1f) }
+    val scale = remember { Animatable(if (animations) 0.82f else 1f) }
+    LaunchedEffect(Unit) {
+        if (!animations) return@LaunchedEffect
+        launch { alpha.animateTo(1f, motion.defaultEffectsSpec()) }
+        scale.animateTo(1f, motion.defaultSpatialSpec())
+    }
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.graphicsLayer {
+                this.alpha = alpha.value
+                scaleX = scale.value
+                scaleY = scale.value
+            },
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.size(64.dp),
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 @Composable
 private fun ActivityList(months: List<HistoryMonth>, onOpenRecord: (String) -> Unit) {
+    val motion = MaterialTheme.motionScheme
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         months.forEach { month ->
             item(key = "month-${month.month}") {
                 Text(
                     text = monthPattern.format(month.month),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.headlineMediumEmphasized,
                     modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
                 )
             }
@@ -185,7 +243,7 @@ private fun ActivityList(months: List<HistoryMonth>, onOpenRecord: (String) -> U
                 item(key = "day-${day.date}") {
                     Text(
                         text = dayPattern.format(day.date),
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.labelLargeEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 6.dp),
                     )
@@ -194,7 +252,12 @@ private fun ActivityList(months: List<HistoryMonth>, onOpenRecord: (String) -> U
                     HistoryCard(
                         row = day.rows[index],
                         onClick = { onOpenRecord(day.rows[index].record.id) },
-                        modifier = Modifier.animateItem(),
+                        // 增删 / 换位的时长与曲线取自主题 motionScheme
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = motion.fastEffectsSpec(),
+                            placementSpec = motion.defaultSpatialSpec(),
+                            fadeOutSpec = motion.fastEffectsSpec(),
+                        ),
                     )
                 }
             }
@@ -211,7 +274,10 @@ private fun HistoryCard(row: RecordListRow, onClick: () -> Unit, modifier: Modif
 @Composable
 private fun AlbumGrid(photos: List<com.mysecret.intimatetracker.data.db.PhotoWithRecord>, onClick: (Int) -> Unit) {
     if (photos.isEmpty()) {
-        EmptyState(text = stringResource(R.string.album_empty))
+        ExpressiveEmptyState(
+            text = stringResource(R.string.album_empty),
+            icon = Icons.Outlined.Image,
+        )
         return
     }
     val context = LocalContext.current
@@ -234,8 +300,7 @@ private fun AlbumGrid(photos: List<com.mysecret.intimatetracker.data.db.PhotoWit
             ) {
                 Text(
                     text = "${month.year}年${month.monthValue}月",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                     modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 8.dp),
                 )
             }
@@ -275,26 +340,26 @@ private fun HistoryFilterSheet(
         Spacer(Modifier.height(20.dp))
         Text(
             text = "日期范围",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleSmallEmphasized,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(8.dp))
-        FilterDateRow(
-            label = "开始",
-            value = filter.start?.format(datePattern) ?: "不限日期",
-            onClick = { pickingStart = true },
-        )
-        FilterDateRow(
-            label = "结束",
-            value = filter.end?.format(datePattern) ?: "不限日期",
-            onClick = { pickingEnd = true },
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterDateRow(
+                label = "开始",
+                value = filter.start?.format(datePattern) ?: "不限日期",
+                onClick = { pickingStart = true },
+            )
+            FilterDateRow(
+                label = "结束",
+                value = filter.end?.format(datePattern) ?: "不限日期",
+                onClick = { pickingEnd = true },
+            )
+        }
         Spacer(Modifier.height(20.dp))
         Text(
             text = "和谁一起",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleSmallEmphasized,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(8.dp))
@@ -302,16 +367,17 @@ private fun HistoryFilterSheet(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            FilterChip(
+            // M3 1.5 的 FilterChip 按 ChipShapes 自动做「圆角 -> 全圆角」形变
+            ExpressiveFilterChip(
                 selected = filter.onlySolo,
                 onClick = viewModel::toggleOnlySolo,
-                label = { Text("自慰") },
+                label = "自慰",
             )
             partners.forEach { partner ->
-                FilterChip(
+                ExpressiveFilterChip(
                     selected = partner.id in filter.partnerIds,
                     onClick = { viewModel.togglePartner(partner.id) },
-                    label = { Text(partner.name) },
+                    label = partner.name,
                 )
             }
         }
@@ -343,20 +409,50 @@ private fun HistoryFilterSheet(
     }
 }
 
+/** 历史筛选 chip：沿用 FilterChip 的 expressive 形状形变，只强调标题字重。 */
+@Composable
+private fun ExpressiveFilterChip(selected: Boolean, onClick: () -> Unit, label: String) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLargeEmphasized,
+            )
+        },
+    )
+}
+
 @Composable
 private fun FilterDateRow(label: String, value: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val interactionSource = remember { MutableInteractionSource() }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyLargeEmphasized,
+            )
+        }
     }
 }

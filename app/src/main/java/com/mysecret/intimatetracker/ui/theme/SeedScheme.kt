@@ -69,14 +69,21 @@ object SeedScheme {
     private const val PRIMARY_CHROMA = 36f
 
     /** 由种子构造某一明暗模式下的完整方案。 */
-    fun of(seed: Int, dark: Boolean): ColorScheme {
+    fun of(
+        seed: Int,
+        dark: Boolean,
+        /** 壁纸给出的次色：只借它的色相，彩度仍压到 16，避免辅助角色抢戏。 */
+        secondarySeed: Int? = null,
+        /** 壁纸给出的第三色：同样只借色相，彩度 24。 */
+        tertiarySeed: Int? = null,
+    ): ColorScheme {
         val (_, chroma, hue) = Color(seed).toLch()
 
         // 标准 Material「tonal spot」配方：强调色有彩度下限，避免洗白的种子产生不可用的主色；
         // 辅助角色刻意更安静；中性色保留一丝色相，让表面与强调色同源，而不是并置的一块灰。
         val primary = Ramp(hue, chroma.coerceAtLeast(PRIMARY_CHROMA))
-        val secondary = Ramp(hue, 16f)
-        val tertiary = Ramp(hue + 60f, 24f)
+        val secondary = Ramp(secondarySeed?.let { Color(it).toLch().third } ?: hue, 16f)
+        val tertiary = Ramp(tertiarySeed?.let { Color(it).toLch().third } ?: (hue + 60f), 24f)
         val neutral = Ramp(hue, 4f)
         val variant = Ramp(hue, 8f)
         // 错误色恒为红：破坏性操作不该因为有人选了绿主题就变得可以商量。
@@ -101,6 +108,20 @@ object SeedScheme {
                 onError = error[20],
                 errorContainer = error[30],
                 onErrorContainer = error[90],
+                // fixed 角色在明暗两套里取值相同（「固定」就是不随明暗变），
+                // 不填的话会回落到 M3 基线紫，跟种子色格格不入。
+                primaryFixed = primary[90],
+                primaryFixedDim = primary[80],
+                onPrimaryFixed = primary[10],
+                onPrimaryFixedVariant = primary[30],
+                secondaryFixed = secondary[90],
+                secondaryFixedDim = secondary[80],
+                onSecondaryFixed = secondary[10],
+                onSecondaryFixedVariant = secondary[30],
+                tertiaryFixed = tertiary[90],
+                tertiaryFixedDim = tertiary[80],
+                onTertiaryFixed = tertiary[10],
+                onTertiaryFixedVariant = tertiary[30],
                 background = neutral[6],
                 onBackground = neutral[90],
                 surface = neutral[6],
@@ -140,6 +161,18 @@ object SeedScheme {
                 onError = error[100],
                 errorContainer = error[90],
                 onErrorContainer = error[10],
+                primaryFixed = primary[90],
+                primaryFixedDim = primary[80],
+                onPrimaryFixed = primary[10],
+                onPrimaryFixedVariant = primary[30],
+                secondaryFixed = secondary[90],
+                secondaryFixedDim = secondary[80],
+                onSecondaryFixed = secondary[10],
+                onSecondaryFixedVariant = secondary[30],
+                tertiaryFixed = tertiary[90],
+                tertiaryFixedDim = tertiary[80],
+                onTertiaryFixed = tertiary[10],
+                onTertiaryFixedVariant = tertiary[30],
                 background = neutral[98],
                 onBackground = neutral[10],
                 surface = neutral[98],

@@ -85,7 +85,7 @@ fun RhythmDetailSheet(
         Spacer(Modifier.height(20.dp))
         Text(
             text = "星期活动分布",
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMediumEmphasized,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(12.dp))
@@ -94,7 +94,7 @@ fun RhythmDetailSheet(
         Button(
             onClick = onCustomize,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = MaterialTheme.shapes.large,
         ) {
             Text("自订")
         }

@@ -1,7 +1,13 @@
 package com.mysecret.intimatetracker.ui.record
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Delete
@@ -42,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,12 +55,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -66,6 +72,8 @@ import com.mysecret.intimatetracker.domain.model.Initiator
 import com.mysecret.intimatetracker.domain.model.Protection
 import com.mysecret.intimatetracker.ui.component.EmptyState
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
+import com.mysecret.intimatetracker.ui.component.pressScale
+import com.mysecret.intimatetracker.ui.component.rememberAnimationsEnabled
 import com.mysecret.intimatetracker.ui.theme.PartnerColors
 import java.io.File
 import java.time.Instant
@@ -73,6 +81,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 private val titleFormatter = DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.SIMPLIFIED_CHINESE)
 
@@ -124,81 +133,128 @@ fun RecordDetailScreen(
         } else {
             LazyColumn(
                 modifier = modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 // 顺序与新增/编辑记录表单保持一致：
                 // 照片 → 伴侣 → 主动方 → 时长 → 满意度 → 类型 → 情趣用品 → 地点 → 姿势 → 防护 → 高潮 → 备注
                 if (current.photos.isNotEmpty()) {
-                    item { PhotoCard(Icons.Outlined.Image, current.photos, onDelete = { photo -> confirmDeletePhoto = photo }, onClick = { index -> viewerIndex = index }) }
+                    item {
+                        EntranceCard {
+                            PhotoCard(
+                                Icons.Outlined.Image,
+                                current.photos,
+                                onDelete = { photo -> confirmDeletePhoto = photo },
+                                onClick = { index -> viewerIndex = index },
+                            )
+                        }
+                    }
                 }
                 current.partners.takeIf { it.isNotEmpty() }?.let { values ->
-                    item { ChipCard(Icons.Outlined.PeopleAlt, stringResource(R.string.partner_title), values) }
+                    item {
+                        EntranceCard {
+                            ChipCard(Icons.Outlined.PeopleAlt, stringResource(R.string.partner_title), values)
+                        }
+                    }
                 }
                 current.record.initiator?.let { initiator ->
                     item {
-                        ValueCard(
-                            icon = Icons.Outlined.MeetingRoom,
-                            label = stringResource(R.string.record_initiator),
-                            value = when (initiator) {
-                                Initiator.ME -> stringResource(R.string.initiator_me)
-                                Initiator.PARTNER -> stringResource(R.string.initiator_partner)
-                                Initiator.BOTH -> stringResource(R.string.initiator_both)
-                            },
-                        )
+                        EntranceCard {
+                            ValueCard(
+                                icon = Icons.Outlined.MeetingRoom,
+                                label = stringResource(R.string.record_initiator),
+                                value = when (initiator) {
+                                    Initiator.ME -> stringResource(R.string.initiator_me)
+                                    Initiator.PARTNER -> stringResource(R.string.initiator_partner)
+                                    Initiator.BOTH -> stringResource(R.string.initiator_both)
+                                },
+                            )
+                        }
                     }
                 }
                 current.record.durationMinutes?.let { minutes ->
-                    item { ValueCard(Icons.Outlined.Schedule, stringResource(R.string.record_duration), "$minutes 分钟") }
+                    item {
+                        EntranceCard {
+                            ValueCard(Icons.Outlined.Schedule, stringResource(R.string.record_duration), "$minutes 分钟")
+                        }
+                    }
                 }
                 current.record.satisfaction?.let { stars ->
-                    item { StarsCard(Icons.Outlined.StarBorder, stars) }
+                    item {
+                        EntranceCard { StarsCard(Icons.Outlined.StarBorder, stars) }
+                    }
                 }
                 current.types.takeIf { it.isNotEmpty() }?.let { values ->
-                    item { ChipCard(Icons.Outlined.SwapHoriz, stringResource(R.string.record_type), values) }
+                    item {
+                        EntranceCard {
+                            ChipCard(Icons.Outlined.SwapHoriz, stringResource(R.string.record_type), values)
+                        }
+                    }
                 }
                 current.toys.takeIf { it.isNotEmpty() }?.let { values ->
-                    item { ChipCard(Icons.Outlined.Category, stringResource(R.string.dict_toy), values) }
+                    item {
+                        EntranceCard {
+                            ChipCard(Icons.Outlined.Category, stringResource(R.string.dict_toy), values)
+                        }
+                    }
                 }
                 current.locations.takeIf { it.isNotEmpty() }?.let { values ->
-                    item { ChipCard(Icons.Outlined.LocationOn, stringResource(R.string.dict_location), values) }
+                    item {
+                        EntranceCard {
+                            ChipCard(Icons.Outlined.LocationOn, stringResource(R.string.dict_location), values)
+                        }
+                    }
                 }
                 current.positions.takeIf { it.isNotEmpty() }?.let { values ->
-                    item { ChipCard(Icons.Outlined.Accessibility, stringResource(R.string.dict_position), values) }
+                    item {
+                        EntranceCard {
+                            ChipCard(Icons.Outlined.Accessibility, stringResource(R.string.dict_position), values)
+                        }
+                    }
                 }
                 current.record.protectionUsed?.let { protection ->
                     item {
-                        ValueCard(
-                            icon = Icons.Outlined.Shield,
-                            label = stringResource(R.string.record_protection),
-                            value = when (protection) {
-                                Protection.YES -> stringResource(R.string.protection_yes)
-                                Protection.NO -> stringResource(R.string.protection_no)
-                                Protection.UNKNOWN -> stringResource(R.string.protection_unknown)
-                            },
-                        )
+                        EntranceCard {
+                            ValueCard(
+                                icon = Icons.Outlined.Shield,
+                                label = stringResource(R.string.record_protection),
+                                value = when (protection) {
+                                    Protection.YES -> stringResource(R.string.protection_yes)
+                                    Protection.NO -> stringResource(R.string.protection_no)
+                                    Protection.UNKNOWN -> stringResource(R.string.protection_unknown)
+                                },
+                            )
+                        }
                     }
                 }
                 if (current.record.myOrgasmCount > 0) {
                     item {
-                        ValueCard(
-                            icon = Icons.Outlined.FavoriteBorder,
-                            label = stringResource(R.string.record_my_orgasm),
-                            value = current.record.myOrgasmCount.toString(),
-                        )
+                        EntranceCard {
+                            ValueCard(
+                                icon = Icons.Outlined.FavoriteBorder,
+                                label = stringResource(R.string.record_my_orgasm),
+                                value = current.record.myOrgasmCount.toString(),
+                            )
+                        }
                     }
                 }
                 if (current.record.partnerOrgasmCount > 0) {
                     item {
-                        ValueCard(
-                            icon = Icons.Outlined.FavoriteBorder,
-                            label = stringResource(R.string.record_partner_orgasm),
-                            value = current.record.partnerOrgasmCount.toString(),
-                        )
+                        EntranceCard {
+                            ValueCard(
+                                icon = Icons.Outlined.FavoriteBorder,
+                                label = stringResource(R.string.record_partner_orgasm),
+                                value = current.record.partnerOrgasmCount.toString(),
+                            )
+                        }
                     }
                 }
                 current.record.notes?.takeIf { it.isNotBlank() }?.let { notes ->
-                    item { ValueCard(Icons.Outlined.Menu, stringResource(R.string.record_notes), notes) }
+                    item {
+                        EntranceCard {
+                            ValueCard(Icons.Outlined.Menu, stringResource(R.string.record_notes), notes)
+                        }
+                    }
                 }
             }
         }
@@ -273,63 +329,75 @@ fun RecordDetailScreen(
     }
 }
 
+/**
+ * 卡片入场：淡入 + 轻微上移。时长与曲线全部取自主题的 motionScheme，
+ * 系统关掉动画时直接到位（避免变成「闪一下」）。
+ */
 @Composable
-private fun ValueCard(icon: ImageVector, label: String, value: String) {
-    Card(
+private fun EntranceCard(content: @Composable () -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    val animations = rememberAnimationsEnabled()
+    val alpha = remember { Animatable(if (animations) 0f else 1f) }
+    val shift = remember { Animatable(if (animations) 24f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!animations) return@LaunchedEffect
+        launch { alpha.animateTo(1f, motion.defaultEffectsSpec()) }
+        shift.animateTo(0f, motion.defaultSpatialSpec())
+    }
+    Box(
+        modifier = Modifier.graphicsLayer {
+            this.alpha = alpha.value
+            translationY = shift.value
+        },
+    ) {
+        content()
+    }
+}
+
+/** 详情页统一卡片外壳：expressive 大圆角 + surfaceContainer 容器 + 强调标题。 */
+@Composable
+private fun DetailCard(title: IconTitle, content: @Composable () -> Unit) {    Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = MaterialTheme.shapes.extraLarge,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = icon,
+                    imageVector = title.icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(22.dp),
                 )
-                Spacer(Modifier.size(8.dp))
+                Spacer(Modifier.size(10.dp))
                 Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    text = title.label,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Text(text = value, style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(10.dp))
+            content()
         }
+    }
+}
+
+/** 图标 + 标题：详情卡片头部统一使用。 */
+private data class IconTitle(val icon: ImageVector, val label: String)
+
+@Composable
+private fun ValueCard(icon: ImageVector, label: String, value: String) {
+    DetailCard(IconTitle(icon, label)) {
+        Text(text = value, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
 @Composable
 private fun ChipCard(icon: ImageVector, label: String, values: List<String>) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
-                )
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                values.take(3).forEach { value ->
-                    AssistChip(onClick = {}, label = { Text(value) })
-                }
+    DetailCard(IconTitle(icon, label)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            values.take(3).forEach { value ->
+                AssistChip(onClick = {}, label = { Text(value) })
             }
         }
     }
@@ -337,41 +405,19 @@ private fun ChipCard(icon: ImageVector, label: String, values: List<String>) {
 
 @Composable
 private fun StarsCard(icon: ImageVector, stars: Int) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    DetailCard(IconTitle(icon, stringResource(R.string.record_satisfaction))) {
+        Row {
+            repeat(5) { index ->
                 Icon(
-                    imageVector = icon,
+                    imageVector = if (index < stars) Icons.Filled.Star else Icons.Outlined.StarBorder,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (index < stars) {
+                        PartnerColors.starColor()
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     modifier = Modifier.size(22.dp),
                 )
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    text = stringResource(R.string.record_satisfaction),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row {
-                repeat(5) { index ->
-                    Icon(
-                        imageVector = if (index < stars) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                        contentDescription = null,
-                        tint = if (index < stars) {
-                            PartnerColors.starColor()
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
             }
         }
     }
@@ -385,51 +431,40 @@ private fun PhotoCard(
     onClick: (Int) -> Unit,
 ) {
     val context = LocalContext.current
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
-                )
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    text = stringResource(R.string.record_photo),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(photos, key = { _, photo -> photo.id }) { index, photo ->
-                    androidx.compose.foundation.layout.Box(Modifier.size(96.dp)) {
-                        AsyncImage(
-                            model = File(context.filesDir, photo.relPath),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).clickable { onClick(index) },
+    DetailCard(IconTitle(icon, stringResource(R.string.record_photo))) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            itemsIndexed(photos, key = { _, photo -> photo.id }) { index, photo ->
+                val interactionSource = remember { MutableInteractionSource() }
+                Box(Modifier.size(96.dp)) {
+                    AsyncImage(
+                        model = File(context.filesDir, photo.relPath),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(MaterialTheme.shapes.large)
+                            .pressScale(interactionSource)
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = LocalIndication.current,
+                                onClick = { onClick(index) },
+                            ),
+                    )
+                    androidx.compose.material3.IconButton(
+                        onClick = { onDelete(photo) },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(4.dp)
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.38f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = stringResource(R.string.record_detail_delete),
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
                         )
-                        androidx.compose.material3.IconButton(
-                            onClick = { onDelete(photo) },
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .size(28.dp)
-                                .clip(CircleShape),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Delete,
-                                contentDescription = stringResource(R.string.record_detail_delete),
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
                     }
                 }
             }

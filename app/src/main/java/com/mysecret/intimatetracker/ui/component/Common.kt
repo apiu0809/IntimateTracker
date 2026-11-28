@@ -1,8 +1,8 @@
 package com.mysecret.intimatetracker.ui.component
 
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,11 +20,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,11 +35,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -45,14 +50,48 @@ import androidx.compose.ui.unit.dp
 import android.provider.Settings
 import com.mysecret.intimatetracker.R
 
+/**
+ * 空态：淡色圆底 + 图标 + 一句说明。表达式的空态不是一行灰字，而是一个「有点体积、
+ * 但不喧哗」的小场景 —— 图标放进 surfaceContainerHigh 的圆里，文字用强调体。
+ */
 @Composable
 fun EmptyState(text: String, modifier: Modifier = Modifier) {
+    val motion = MaterialTheme.motionScheme
+    val appear = remember { Animatable(0f) }
+    val enabled = rememberAnimationsEnabled()
+    LaunchedEffect(Unit) {
+        if (enabled) appear.animateTo(1f, motion.defaultSpatialSpec()) else appear.snapTo(1f)
+    }
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.graphicsLayer {
+                alpha = appear.value
+                val s = 0.86f + 0.14f * appear.value
+                scaleX = s
+                scaleY = s
+            },
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Inbox,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -60,9 +99,9 @@ fun EmptyState(text: String, modifier: Modifier = Modifier) {
 fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelLarge,
+        style = MaterialTheme.typography.labelLargeEmphasized,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 14.dp),
     )
 }
 
@@ -116,12 +155,12 @@ private fun CompactTitleBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(60.dp)
             .padding(end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack, modifier = Modifier.height(56.dp)) {
+            IconButton(onClick = onBack, modifier = Modifier.height(60.dp)) {
                 Icon(
                     imageVector = if (closeIcon) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(R.string.action_close),
@@ -129,19 +168,18 @@ private fun CompactTitleBar(
             }
             Spacer(Modifier.padding(horizontal = 2.dp))
         } else {
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(20.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.headlineSmallEmphasized,
                 color = MaterialTheme.colorScheme.onBackground,
             )
             if (subtitle != null) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMediumEmphasized,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = if (onSubtitleClick != null) {
                         Modifier.clickable(onClick = onSubtitleClick)
@@ -155,7 +193,11 @@ private fun CompactTitleBar(
     }
 }
 
-/** 统一的悬浮新增按钮：58dp、19dp 圆角、强调色淡底 + 强调色图标。 */
+/**
+ * 表达式的悬浮新增按钮：按下时圆角收紧成「方圆形」、抬起回到大圆角，半径与阴影都走
+ * motionScheme 的 spatial 弹簧 —— 这是 M3 Expressive 里 FAB 的典型形变反馈。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppFab(
     contentDescription: String,
@@ -163,11 +205,20 @@ fun AppFab(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (pressed) 22.dp else 30.dp,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "fabCorner",
+    )
+    val shape = RoundedCornerShape(corner)
     Box(
         modifier = modifier
-            .size(58.dp)
+            .size(60.dp)
             .pressScale(interactionSource)
-            .clip(RoundedCornerShape(19.dp))
+            // 只留一层很浅的投影：M3 Expressive 的 FAB 靠形变和色调区分层级，不靠重阴影。
+            .shadow(elevation = if (pressed) 0.dp else 3.dp, shape = shape, clip = false)
+            .clip(shape)
             .background(MaterialTheme.colorScheme.primaryContainer)
             .clickable(
                 interactionSource = interactionSource,
@@ -210,7 +261,7 @@ fun Modifier.pressScale(
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "pressScale",
     )
     return this.graphicsLayer {
