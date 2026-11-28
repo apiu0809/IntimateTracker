@@ -201,6 +201,12 @@
     <string name="prefs_color_hint">选一个种子色，整套界面的颜色都由它推导出来</string>
     <string name="prefs_color_custom">自定义</string>
     <string name="prefs_color_wallpaper">跟随壁纸取色</string>
+    <string name="prefs_wallpaper_picker_hint">这台手机的系统没有开放壁纸取色，换壁纸不会自动生效。可以选一张壁纸图片，由应用自己取色。</string>
+    <string name="prefs_wallpaper_picker_done">已按你选的图片取色。换壁纸后可以重新选一张。</string>
+    <string name="prefs_wallpaper_picker">选壁纸图片取色</string>
+    <string name="prefs_wallpaper_picker_again">重新选图片</string>
+    <string name="prefs_wallpaper_picker_clear">恢复自动</string>
+    <string name="prefs_wallpaper_picker_failed">这张图片里没取到可用颜色，换一张试试</string>
     <string name="prefs_tonal_preview">色调预览</string>
     <string name="prefs_amoled">纯黑背景</string>
     <string name="prefs_amoled_summary">深色模式下把背景压成纯黑，OLED 更省电、对比更强</string>

@@ -4,6 +4,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cbrt
@@ -229,6 +230,84 @@ object SeedScheme {
 
     /** 由色轮上的一个点直接取色，供选择器自身显示。 */
     fun wheelColor(hue: Float, chroma: Float, tone: Float = 60f): Color = lchToColor(tone, chroma, hue)
+
+    /**
+     * 从图片像素里抽「主 / 次 / 第三」三个代表色。
+     *
+     * 给**系统不提供壁纸配色**的 ROM 用：部分 HyperOS 机型把壁纸颜色提取交给了自家主题管线，
+     * 关掉那层覆盖包之后 `WallpaperManager.getWallpaperColors()` 恒为 null，于是「跟随壁纸」
+     * 只能由应用自己算。做法是在 LCh 里按色相分桶、以彩度为权重投票 —— 近中性、过暗、过亮的
+     * 像素不参与，避免把画面里的灰墙、天空、文字重影算成主色。
+     *
+     * @param pixels 不透明/半透明的 ARGB 像素
+     * @return 抽不到彩色（纯灰阶图片）时返回 null，让调用方回落到品牌色
+     */
+    fun dominantPalette(pixels: IntArray): WallpaperPalette? {
+        if (pixels.isEmpty()) return null
+        val bins = 24
+        val weight = FloatArray(bins)
+        val cosSum = FloatArray(bins)
+        val sinSum = FloatArray(bins)
+        val chromaSum = FloatArray(bins)
+        val toneSum = FloatArray(bins)
+        var chromatic = 0
+
+        for (px in pixels) {
+            if ((px ushr 24) < 0x40) continue
+            val (l, c, h) = Color(px).toLch()
+            if (l < 12f || l > 94f || c < 8f) continue
+            val bin = ((h / 360f) * bins).toInt().coerceIn(0, bins - 1)
+            val rad = Math.toRadians(h.toDouble())
+            weight[bin] += c
+            cosSum[bin] += (cos(rad) * c).toFloat()
+            sinSum[bin] += (sin(rad) * c).toFloat()
+            chromaSum[bin] += c * c
+            toneSum[bin] += l * c
+            chromatic++
+        }
+        // 彩色像素太少（几乎整张灰阶）时不做主色猜测。
+        if (chromatic * 200 < pixels.size) return null
+
+        // 主色 = 票数最高的色相桶；次 / 第三 = 再挑两个色相隔开至少 35° 的桶，
+        // 否则三个角色会挤在同一个色相上，看起来跟单色方案没差别。
+        val ranked = (0 until bins)
+            .filter { weight[it] > 0f }
+            .sortedByDescending { weight[it] }
+        val chosen = ArrayList<Int>(3)
+        for (bin in ranked) {
+            val hue = hueOf(cosSum[bin], sinSum[bin])
+            if (chosen.any { angularGap(hueOf(cosSum[it], sinSum[it]), hue) < 35f }) continue
+            chosen += bin
+            if (chosen.size == 3) break
+        }
+        if (chosen.isEmpty()) return null
+
+        fun colorAt(bin: Int, chromaRange: ClosedFloatingPointRange<Float>): Int {
+            val w = weight[bin]
+            val hue = hueOf(cosSum[bin], sinSum[bin])
+            val chroma = (chromaSum[bin] / w).coerceIn(chromaRange)
+            val tone = (toneSum[bin] / w).coerceIn(28f, 72f)
+            return lchToColor(tone, chroma, hue).toArgb()
+        }
+
+        return WallpaperPalette(
+            primary = colorAt(chosen[0], 32f..96f),
+            secondary = chosen.getOrNull(1)?.let { colorAt(it, 16f..44f) },
+            tertiary = chosen.getOrNull(2)?.let { colorAt(it, 20f..56f) },
+            fromImage = true,
+        )
+    }
+
+    private fun hueOf(cosSum: Float, sinSum: Float): Float {
+        var hue = Math.toDegrees(atan2(sinSum.toDouble(), cosSum.toDouble())).toFloat()
+        if (hue < 0f) hue += 360f
+        return hue
+    }
+
+    private fun angularGap(a: Float, b: Float): Float {
+        val d = kotlin.math.abs(a - b) % 360f
+        return if (d > 180f) 360f - d else d
+    }
 
     /** 颜色在色轮上的位置：彩度为半径，色相为角度。 */
     fun Color.toWheel(): Pair<Float, Float> {

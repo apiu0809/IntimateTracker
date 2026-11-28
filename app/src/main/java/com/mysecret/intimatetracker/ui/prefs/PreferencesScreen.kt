@@ -1,6 +1,9 @@
 package com.mysecret.intimatetracker.ui.prefs
 
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -31,10 +34,12 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,7 +70,12 @@ import com.mysecret.intimatetracker.ui.component.ScreenScaffold
 import com.mysecret.intimatetracker.ui.theme.SeedScheme
 import com.mysecret.intimatetracker.ui.theme.ThemeViewModel
 import com.mysecret.intimatetracker.ui.theme.cachedWallpaperSeed
+import com.mysecret.intimatetracker.ui.theme.clearImportedWallpaperPalette
+import com.mysecret.intimatetracker.ui.theme.hasImportedWallpaperPalette
+import com.mysecret.intimatetracker.ui.theme.importWallpaperPalette
 import com.mysecret.intimatetracker.ui.theme.rememberDarkTheme
+import com.mysecret.intimatetracker.ui.theme.systemWallpaperColorsAvailable
+import com.mysecret.intimatetracker.ui.theme.wallpaperPaletteVersion
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -93,11 +103,35 @@ fun PreferencesScreen(
     val seed = storedSeed ?: SeedScheme.DEFAULT_SEED
     val supportsDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     // 跟随壁纸时，预览条展示的是从壁纸解出来的那个种子 —— 与实际生效的配色同源。
+    // 手动从图片取色后版本号会变，这里也要跟着重读，否则预览条还停在旧颜色上。
     val context = LocalContext.current
     val previewSeed = if (prefs.dynamicColor) {
-        remember(prefs.dynamicColor) { cachedWallpaperSeed(context) } ?: seed
+        remember(prefs.dynamicColor, wallpaperPaletteVersion.intValue) { cachedWallpaperSeed(context) } ?: seed
     } else {
         seed
+    }
+
+    // 这台 ROM 是否真的会随壁纸换色：部分 HyperOS 关掉了系统的颜色提取覆盖包，
+    // getWallpaperColors() 恒为 null，「跟随壁纸」不会自动生效。探测到这种机型时
+    // 给出「选一张壁纸图片」的兜底入口，而不是让用户以为功能坏了。
+    var systemColorsAvailable by remember { mutableStateOf<Boolean?>(null) }
+    var hasImagePalette by remember { mutableStateOf(hasImportedWallpaperPalette(context)) }
+    var imagePickFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(prefs.dynamicColor) {
+        if (prefs.dynamicColor) systemColorsAvailable = systemWallpaperColorsAvailable(context)
+    }
+    val pickerScope = rememberCoroutineScope()
+    val pickWallpaper = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        pickerScope.launch {
+            val palette = importWallpaperPalette(context, uri)
+            imagePickFailed = palette == null
+            if (palette != null) {
+                hasImagePalette = true
+                // 主题按这个版本号重读缓存；照片选择器回到页面不会触发 ON_RESUME 重算。
+                wallpaperPaletteVersion.intValue++
+            }
+        }
     }
 
     // 色轮的位置（彩度, 色相）。本地状态让拇指跟着手指走（每帧），落库则节流 ——
@@ -293,6 +327,72 @@ fun PreferencesScreen(
             SettingLabel(stringResource(R.string.prefs_tonal_preview))
             Spacer(Modifier.height(8.dp))
             TonalStrip(seedArgb = previewSeed)
+
+            // 系统不给壁纸配色（或用户已手动从图片取过色）时，才需要这条兜底入口。
+            val showWallpaperPick = prefs.dynamicColor && supportsDynamic &&
+                (systemColorsAvailable == false || hasImagePalette)
+            AnimatedVisibility(
+                visible = showWallpaperPick,
+                enter = fadeIn(animationSpec = motion.fastEffectsSpec()),
+                exit = fadeOut(animationSpec = motion.fastEffectsSpec()),
+            ) {
+                Column {
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = stringResource(
+                            if (hasImagePalette) R.string.prefs_wallpaper_picker_done
+                            else R.string.prefs_wallpaper_picker_hint,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                imagePickFailed = false
+                                pickWallpaper.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoLibrary,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.size(8.dp))
+                            Text(
+                                stringResource(
+                                    if (hasImagePalette) R.string.prefs_wallpaper_picker_again
+                                    else R.string.prefs_wallpaper_picker,
+                                ),
+                            )
+                        }
+                        if (hasImagePalette) {
+                            TextButton(onClick = {
+                                clearImportedWallpaperPalette(context)
+                                hasImagePalette = false
+                                imagePickFailed = false
+                                wallpaperPaletteVersion.intValue++
+                            }) {
+                                Text(stringResource(R.string.prefs_wallpaper_picker_clear))
+                            }
+                        }
+                    }
+                    if (imagePickFailed) {
+                        Text(
+                            text = stringResource(R.string.prefs_wallpaper_picker_failed),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                }
+            }
 
             Spacer(Modifier.height(24.dp))
             AmoledToggle(

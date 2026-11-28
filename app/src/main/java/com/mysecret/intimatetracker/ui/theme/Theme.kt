@@ -121,6 +121,14 @@ private val AppShapes = Shapes(
 )
 
 /**
+ * 手动从图片取色 / 清除后 +1。
+ *
+ * 换壁纸有 `ON_RESUME` 兜底，手动取色没有对应的生命周期事件（照片选择器回到页面时 Activity
+ * 不重建），所以用这个版本号通知主题重新读缓存。
+ */
+internal val wallpaperPaletteVersion = mutableIntStateOf(0)
+
+/**
  * 全局主题。
  *
  * @param darkTheme 是否深色（由偏好或系统决定，见 `ThemedApp`）
@@ -144,10 +152,12 @@ fun IntimateTrackerTheme(
     val paletteRevision = rememberPaletteRevision(dynamic)
 
     // 壁纸自己解出来的配色：先给上次缓存的值（首帧不闪），再在后台重算。
+    val manualPaletteVersion = wallpaperPaletteVersion.intValue
     val wallpaperPalette by produceState(
         initialValue = if (dynamic) cachedWallpaperPalette(context) else null,
         dynamic,
         paletteRevision,
+        manualPaletteVersion,
     ) {
         if (!dynamic) {
             value = null
