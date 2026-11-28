@@ -2,6 +2,7 @@ package com.mysecret.intimatetracker.data.sync
 
 import java.io.File
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
@@ -54,33 +55,54 @@ object BackupArchive {
         }
     }.getOrDefault(false)
 
-    /** 解压到工作目录：db 解到 dbTarget，图片与头像解到对应目录。返回 manifest。 */
-    fun unpack(zip: File, dbTarget: File, imagesDir: File, avatarsDir: File? = null): String? {
-        var manifest: String? = null
+    /**
+     * 只解出数据库快照。
+     *
+     * 恢复 / 同步不再整包解压媒体文件：图片与头像在行合并完之后由 [extract] 按需解出。
+     * 旧做法「先把整包图片解到正式目录、再逐行合并」会把本地已删除照片的文件重新写回
+     * 磁盘 —— 数据库行按 LWW 仍是删除态，文件却没人再引用，成了孤儿。
+     *
+     * @return 包里确实有 `tracker.db` 并解出时返回 true
+     */
+    fun unpackDb(zip: File, dbTarget: File): Boolean {
+        if (!zip.isFile || zip.length() == 0L) return false
         dbTarget.parentFile?.mkdirs()
-        ZipInputStream(zip.inputStream().buffered()).use { input ->
+        return ZipInputStream(zip.inputStream().buffered()).use { input ->
             var entry: ZipEntry? = input.nextEntry
             while (entry != null) {
-                val name = entry.name
-                when {
-                    name == MANIFEST_ENTRY -> manifest = input.readBytes().decodeToString()
-                    name == DB_ENTRY -> dbTarget.outputStream().use { input.copyTo(it) }
-                    name.startsWith(PHOTOS_PREFIX) -> {
-                        val target = File(imagesDir, name.removePrefix(PHOTOS_PREFIX))
-                        target.parentFile?.mkdirs()
-                        target.outputStream().use { input.copyTo(it) }
-                    }
-                    name.startsWith(AVATARS_PREFIX) && avatarsDir != null -> {
-                        val target = File(avatarsDir, name.removePrefix(AVATARS_PREFIX))
-                        target.parentFile?.mkdirs()
-                        target.outputStream().use { input.copyTo(it) }
-                    }
+                if (entry.name == DB_ENTRY) {
+                    dbTarget.outputStream().use { input.copyTo(it) }
+                    return@use true
                 }
                 input.closeEntry()
                 entry = input.nextEntry
             }
+            false
         }
-        return manifest
+    }
+
+    /**
+     * 按需从备份包里解出指定条目（只用于媒体文件）。
+     *
+     * @param targets 条目名 → 目标文件，例如 `photos/2026-11/x.jpg` → `filesDir/images/2026-11/x.jpg`
+     * @return 实际写入的文件数；条目不存在、或目标已存在且大小一致（照片文件不可变）时跳过
+     */
+    fun extract(zip: File, targets: Map<String, File>): Int {
+        if (targets.isEmpty() || !zip.isFile) return 0
+        var written = 0
+        ZipFile(zip).use { zipFile ->
+            targets.forEach { (name, target) ->
+                val entry = zipFile.getEntry(name) ?: return@forEach
+                if (entry.isDirectory) return@forEach
+                if (target.isFile && target.length() == entry.size) return@forEach
+                target.parentFile?.mkdirs()
+                zipFile.getInputStream(entry).use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+                written++
+            }
+        }
+        return written
     }
 
     private fun packDir(zip: ZipOutputStream, dir: File?, prefix: String) {

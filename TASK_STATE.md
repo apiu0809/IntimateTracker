@@ -280,6 +280,26 @@ S4 已交付：WebDAV v2 同步（客户端/合并/设置页/测试）、应用�
   - `pm clear` 会连带清掉 `SecureStore` 里的 WebDAV 密码（不在备份包里），恢复备份后地址/账号回来了但密码必须重填
   - 备份包只含数据库 + 照片/头像，**不含**主题偏好（`theme` SharedPreferences）与 WebDAV 密码
 
+## 2.19 恢复旧备份不再复活已删照片的文件（孤儿媒体文件，2026-11-29，未发布）
+
+- 问题：恢复 / 同步旧备份时，`BackupArchive.unpack()` 先把整包图片 / 头像解到 `filesDir`，再逐行 LWW 合并。本地已删除的照片行更新、不会被旧数据覆盖，但文件已经被写回磁盘 —— 没有任何行引用的孤儿 JPEG，页面上看不到却一直占空间；恢复期间 `filesDir` 还会短暂出现整包副本。
+- 修复思路：**先合并数据库行，再按合并结果对账媒体文件**（不再整包解压）
+  - `BackupArchive.unpackDb(zip, dbTarget)` 只解 `tracker.db`；`BackupArchive.extract(zip, targets)` 用 `ZipFile` 按条目名取需要的图片 / 头像，目标已存在且大小一致时跳过
+  - `SyncManager.mergeFromArchive()` 合并完行后调 `reconcileMedia(archive, startedAt)`
+    - 补：`deleted_at IS NULL` 的照片、仍被伴侣行引用的头像，本地缺文件时从包里解出（含「行在、文件丢」的中断自愈）
+    - 删：`filesDir/images` / `filesDir/avatars` 里没有行引用的文件；每次同步开始 + 每次合并后各跑一遍（`NoChange` 路径也能清）；只删 10 分钟前就存在的文件，恢复 / 同步期间正在导入的新照片（文件先落盘、行后插入）不会被误删
+  - `BackupMedia.sweep()` 承载纯文件清理逻辑（`\` → `/` 归一化、mtime 保护），JVM 可测
+  - `SyncManager.relativeUnder()` 校验 `images/` `avatars/` 前缀并挡 `..`：备份包里的数据库不可信，别让媒体路径写出 `filesDir`
+- 验证：
+  - JVM 单测 76 项全绿（新增 `BackupMediaTest` 3 项；`BackupArchiveTest` 4 项含 `unpackDb` / `extract`）
+  - 模拟器 Pixel_10_Pro（Android 17）`am instrument` **88 项全绿**：`SyncFlowTest` 11 项，新增 6 项——旧备份不复活已删照片文件 / 新照片与头像照常落盘 / 缺文件自愈 / 孤儿清理不误删新文件 / 彻底删除伴侣的头像不复活 / `NoChange` 同步也能回收孤儿文件
+  - 真机 24129PN74C 装的是发布签名包，与 debug 测试包签名冲突，**没有**卸载重装（会清掉真机数据），仪器测试改在模拟器执行
+- 坑：
+  - `connectedDebugAndroidTest` 在真机上直接报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`；测试包签名与已装发布包不同，别为了跑测试 uninstall 真机应用
+  - 模拟器要加 `-PwithX86` 才产出 x86_64 debug 包；`am instrument -e class ...` 可只跑单个测试类，迭代快
+  - 测试里换 `filesDir` 用 `ContextWrapper` 覆盖 `getFilesDir()`（数据库仍走真实路径），否则媒体对账会拿真机照片目录做实验
+  - `archiveWith` 造远端库时 Room 懒打开，seed 为空也要读一次库，否则 db 文件不存在、打包报 `FileNotFoundException`
+
 ## 3. 剩余事项（2026-10-24 按代码核对后重写）
 > 旧版本节停留在 S1 阶段。核对后确认已落地、可从待办移除的：S2/S3/S4 全部功能、伴侣头像（导入/中心裁切 512px/更换/移除）、
 > 简化输入（已改为记录表单内 `SimplifiedInputSheet`）、偏好设置、应用锁、WebDAV、导出/清空、Room v2 迁移、应用图标。

@@ -183,6 +183,8 @@ class SyncManager @Inject constructor(
         Regex("""(\d{8})""").find(name)?.groupValues?.get(1)
 
     private suspend fun runSync(config: WebDavConfig): SyncResult {
+        // 每次同步都顺手回收孤儿媒体文件：NoChange、首次上传等不经过合并的路径也会清。
+        sweepOrphanMedia(System.currentTimeMillis())
         val client = clientFactory.create(config)
         return try {
             if (client.propfind(remoteDir).isEmpty()) client.mkcol(remoteDir)
@@ -280,14 +282,14 @@ class SyncManager @Inject constructor(
     }
 
     private suspend fun mergeFromArchive(archive: File): Int {
+        // 记录合并开始前的时刻：媒体对账只清理这之前就存在的孤儿文件，
+        // 恢复过程中用户新导入的照片（文件先落盘、行后插入）不会被误删。
+        val startedAt = System.currentTimeMillis()
         val remoteDbFile = context.getDatabasePath(remoteDbName).apply {
             parentFile?.mkdirs()
             if (exists()) delete()
         }
-        val imagesDir = File(context.filesDir, "images")
-        val avatarsDir = File(context.filesDir, "avatars")
-        BackupArchive.unpack(archive, remoteDbFile, imagesDir, avatarsDir)
-        if (!remoteDbFile.exists()) return 0
+        if (!BackupArchive.unpackDb(archive, remoteDbFile)) return 0
 
         val remote = Room.databaseBuilder(context, AppDatabase::class.java, remoteDbName)
             .addMigrations(*Migrations.ALL)
@@ -320,11 +322,105 @@ class SyncManager @Inject constructor(
             // 记录与它的历史关联也要跟着同步包一起走，不再按「本地是否还有父行」过滤。
             changed += mergeRecords(remote)
             changed += mergePhotos(remote)
+
+            // 行合并完之后再按「本地仍有效的行」对账媒体文件：先补缺，再清孤儿。
+            reconcileMedia(archive)
+            sweepOrphanMedia(startedAt)
         } finally {
             remote.close()
             context.getDatabasePath(remoteDbName).delete()
         }
         return changed
+    }
+
+    /**
+     * 合并完成后补文件（替代过去「先把整包图片解到正式目录」的做法）。
+     *
+     * 数据库里仍有效（`deleted_at IS NULL`）的照片、仍被伴侣行引用的头像，本地缺文件时
+     * 从备份包里按需解出 —— 上次恢复中途中断留下的缺失，也会在下一轮同步自愈。
+     *
+     * 关键点：**先合并行、再决定写哪些文件**。旧实现先解文件再合并行，本地删除的照片
+     * 会被旧备份把文件写回来，而行按 LWW 仍是删除态，文件就成了永远没人清理的孤儿。
+     */
+    private suspend fun reconcileMedia(archive: File) {
+        val filesRoot = context.filesDir
+        val imagesDir = File(filesRoot, IMAGES_DIR)
+        val avatarsDir = File(filesRoot, AVATARS_DIR)
+
+        val targets = LinkedHashMap<String, File>()
+        db.photoDao().allForSync()
+            .filter { it.deletedAt == null }
+            .forEach { photo ->
+                val inner = relativeUnder(photo.relPath, IMAGES_DIR) ?: return@forEach
+                val live = File(imagesDir, inner)
+                if (!live.isFile || live.length() == 0L) {
+                    targets[BackupArchive.PHOTOS_PREFIX + inner] = live
+                }
+            }
+        db.partnerDao().allForSync().forEach { partner ->
+            val path = partner.avatarPath ?: return@forEach
+            val inner = relativeUnder(path, AVATARS_DIR) ?: return@forEach
+            val live = File(avatarsDir, inner)
+            if (!live.isFile || live.length() == 0L) {
+                targets[BackupArchive.AVATARS_PREFIX + inner] = live
+            }
+        }
+
+        val restored = BackupArchive.extract(archive, targets)
+        if (restored > 0) {
+            android.util.Log.i("SyncManager", "媒体对账：补回 $restored 个文件")
+        }
+    }
+
+    /**
+     * 删掉 `filesDir/images`、`filesDir/avatars` 里没有任何数据库行引用的文件。
+     *
+     * 孤儿来源：旧版本从旧备份「复活」的已删照片、换头像后没人删的旧头像、彻底删除伴侣
+     * 后留下的头像。每次同步开始与每次合并之后各跑一遍；NoChange、首次上传这类不经过
+     * 合并的同步路径也能清掉历史垃圾。
+     *
+     * 只清理 [before] 之前 [ORPHAN_MIN_AGE_MS] 就存在的文件：照片导入是「文件先落盘、
+     * 行随后插入」，正在导入的新文件留给下一轮，避免把还没有行引用的新照片误删。
+     */
+    private suspend fun sweepOrphanMedia(before: Long) {
+        val cutoff = before - ORPHAN_MIN_AGE_MS
+        val filesRoot = context.filesDir
+        val photos = db.photoDao().allForSync()
+        val partners = db.partnerDao().allForSync()
+
+        val photoRefs = photos.filter { it.deletedAt == null }
+            .mapNotNull { relativeUnder(it.relPath, IMAGES_DIR) }
+            .toHashSet()
+        var removed = BackupMedia.sweep(File(filesRoot, IMAGES_DIR), photoRefs, cutoff)
+
+        // 头像按「路径后缀」匹配：旧版本如果存的是绝对路径，也能按文件名保住文件。
+        val avatarRefs = partners.mapNotNull { it.avatarPath }
+            .flatMap { path ->
+                listOfNotNull(
+                    relativeUnder(path, AVATARS_DIR),
+                    File(path).name.takeIf { it.isNotEmpty() },
+                )
+            }
+            .toHashSet()
+        removed += BackupMedia.sweep(File(filesRoot, AVATARS_DIR), avatarRefs, cutoff)
+
+        if (removed > 0) {
+            android.util.Log.i("SyncManager", "媒体对账：清理 $removed 个孤儿文件")
+        }
+    }
+
+    /**
+     * 把数据库里的媒体相对路径落到对应子目录的相对路径。
+     *
+     * `images/2026-11/x.jpg` + `images` → `2026-11/x.jpg`；前缀不符、空名或含 `..`
+     * 时返回 null —— 备份包里的数据库不可信，别让它把文件写到 filesDir 外面去。
+     */
+    private fun relativeUnder(relPath: String, dirName: String): String? {
+        if (!relPath.startsWith("$dirName/")) return null
+        val inner = relPath.removePrefix("$dirName/")
+        if (inner.isEmpty() || inner.startsWith("/")) return null
+        if (inner.split('/').any { it.isEmpty() || it == ".." || it == "." }) return null
+        return inner
     }
 
     /**
@@ -425,7 +521,12 @@ class SyncManager @Inject constructor(
         return changed
     }
 
-    /** 照片行按 updated_at LWW 合并；远端墓碑会同时删掉本地文件。 */
+    /**
+     * 照片行按 updated_at LWW 合并；远端软删胜出时同时删掉本地文件。
+     *
+     * 文件不在这里落盘：所有行合并完由 [reconcileMedia] 按「本地仍有效的行」从包里
+     * 按需解出 —— 本地已删除的照片不会被旧备份把文件重新写回来。
+     */
     private suspend fun mergePhotos(remote: AppDatabase): Int {
         var changed = 0
         remote.photoDao().allForSync().forEach { photo ->
@@ -433,7 +534,9 @@ class SyncManager @Inject constructor(
             if (local == null || photo.updatedAt > local.updatedAt) {
                 db.photoDao().insert(photo)
                 if (photo.deletedAt != null) {
-                    runCatching { File(context.filesDir, photo.relPath).delete() }
+                    relativeUnder(photo.relPath, IMAGES_DIR)?.let { inner ->
+                        runCatching { File(context.filesDir, "$IMAGES_DIR/$inner").delete() }
+                    }
                 }
                 changed++
             }
@@ -584,5 +687,12 @@ class SyncManager @Inject constructor(
         const val HISTORY_PREFIX = "backup-"
         const val BACKUP_PREFIX = "backup-"
         const val MAX_BACKUPS = 14
+
+        /** 媒体目录名（相对 filesDir）；备份包里的前缀见 [BackupArchive]。 */
+        const val IMAGES_DIR = "images"
+        const val AVATARS_DIR = "avatars"
+
+        /** 孤儿文件至少要「安静」这么久才清理，避开正在导入（文件先落盘、行后插入）的照片。 */
+        private const val ORPHAN_MIN_AGE_MS = 10 * 60 * 1000L
     }
 }
