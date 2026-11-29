@@ -11,7 +11,6 @@ import com.mysecret.intimatetracker.data.db.PositionDao
 import com.mysecret.intimatetracker.data.db.RecordDao
 import com.mysecret.intimatetracker.data.db.SettingsDao
 import com.mysecret.intimatetracker.data.db.StatsDao
-import com.mysecret.intimatetracker.data.db.TemplateDao
 import com.mysecret.intimatetracker.data.db.SexTypeDao
 import com.mysecret.intimatetracker.data.db.ToyDao
 import dagger.Module
@@ -60,9 +59,6 @@ object DatabaseModule {
 
     @Provides
     fun providePhotoDao(db: AppDatabase): PhotoDao = db.photoDao()
-
-    @Provides
-    fun provideTemplateDao(db: AppDatabase): TemplateDao = db.templateDao()
 
     @Provides
     fun provideStatsDao(db: AppDatabase): StatsDao = db.statsDao()

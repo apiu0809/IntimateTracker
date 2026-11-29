@@ -556,8 +556,6 @@ class BackupManager @Inject constructor(
     // 补图 / 清理
     // ---------------------------------------------------------------------
 
-    suspend fun missingMediaCount(): Int = withContext(Dispatchers.IO) { missingMediaCountInternal() }
-
     /**
      * 恢复后补齐本机缺失的照片。只拉缺失文件、不覆盖已有文件，失败不会影响已恢复的数据。
      */

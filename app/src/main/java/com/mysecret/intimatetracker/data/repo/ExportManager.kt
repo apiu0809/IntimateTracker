@@ -73,6 +73,4 @@ class ExportManager @Inject constructor(
         secureStore.clear()
         Unit
     }
-
-    fun supportsDownloads() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 }

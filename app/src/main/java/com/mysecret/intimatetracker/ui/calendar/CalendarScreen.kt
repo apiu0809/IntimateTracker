@@ -151,8 +151,6 @@ fun CalendarScreen(
     // 翻月标题/日历格的位移与淡入都走 expressive 的 spatial / effects 规格。
     val motion = MaterialTheme.motionScheme
 
-    LaunchedEffect(Unit) { viewModel.refreshRhythm() }
-
     val initialPage = remember {
         (viewModel.month.year - PAGER_START.year) * 12 + (viewModel.month.monthValue - 1)
     }

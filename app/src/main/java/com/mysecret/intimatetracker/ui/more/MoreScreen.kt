@@ -59,7 +59,6 @@ fun MoreScreen(
         androidx.hilt.navigation.compose.hiltViewModel(),
     moreViewModel: MoreViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
 ) {
-    var comingSoon by remember { mutableStateOf<String?>(null) }
     var showLockDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
 
@@ -165,18 +164,6 @@ fun MoreScreen(
         )
     }
 
-    comingSoon?.let { label ->
-        AlertDialog(
-            onDismissRequest = { comingSoon = null },
-            title = { Text(label) },
-            text = { Text("该功能将在后续版本提供。") },
-            confirmButton = {
-                TextButton(onClick = { comingSoon = null }) {
-                    Text(stringResource(R.string.action_close))
-                }
-            },
-        )
-    }
 }
 
 /** 分组标题：强调版 labelMedium，弱化但不失层次。 */

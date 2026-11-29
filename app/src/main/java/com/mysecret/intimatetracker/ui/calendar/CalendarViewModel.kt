@@ -183,10 +183,6 @@ class CalendarViewModel @Inject constructor(
 
     fun toggleOnlySolo() = applyFilter(filter.copy(onlySolo = !filter.onlySolo))
 
-    fun refreshRhythm() {
-        // 数据变化由观察流自动驱动，这里仅保持接口兼容
-    }
-
     fun saveRhythmSettings(next: RhythmSettings) {
         rhythmSettings = next
         rhythmSettingsFlow.value = next

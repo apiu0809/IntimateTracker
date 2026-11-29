@@ -24,8 +24,6 @@ import com.mysecret.intimatetracker.domain.withoutDeletedMarker
 import com.mysecret.intimatetracker.domain.model.Initiator
 import com.mysecret.intimatetracker.domain.model.Protection
 import dagger.hilt.android.lifecycle.HiltViewModel
-import org.json.JSONArray
-import org.json.JSONObject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -190,10 +188,6 @@ class AddRecordViewModel @Inject constructor(
         return accepted.size == uris.size
     }
 
-    fun removePending(uri: Uri) {
-        pendingUris = pendingUris - uri
-    }
-
     /** 简化输入：至少保留 2 个字段可见。 */
     fun setFieldVisible(field: FormField, visible: Boolean) {
         if (!visible && visibility.value.count { it.value } <= 2) return
@@ -299,41 +293,4 @@ class AddRecordViewModel @Inject constructor(
             }
         }
     }
-}
-
-private fun RecordForm.toPayloadJson(): String = JSONObject().apply {
-    put("icon", icon ?: "")
-    put("duration", durationMinutes ?: -1)
-    put("satisfaction", satisfaction)
-    put("initiator", initiator?.name ?: "")
-    put("protection", protection?.name ?: "")
-    put("myOrgasm", myOrgasm)
-    put("partnerOrgasm", partnerOrgasm)
-    put("notes", notes)
-    put("partnerIds", JSONArray(partnerIds.toList()))
-    put("sexTypeIds", JSONArray(sexTypeIds.toList()))
-    put("locationIds", JSONArray(locationIds.toList()))
-    put("positionIds", JSONArray(positionIds.toList()))
-}.toString()
-
-private fun RecordForm.withJson(raw: String): RecordForm {
-    val json = JSONObject(raw)
-    fun array(key: String): Set<String> {
-        val value = json.optJSONArray(key) ?: return emptySet()
-        return (0 until value.length()).map { value.getString(it) }.toSet()
-    }
-    return copy(
-        icon = json.optString("icon").ifEmpty { null },
-        durationMinutes = json.optInt("duration", -1).takeIf { it >= 0 },
-        satisfaction = json.optInt("satisfaction", 0),
-        initiator = json.optString("initiator").takeIf { it.isNotEmpty() }?.let { Initiator.valueOf(it) },
-        protection = json.optString("protection").takeIf { it.isNotEmpty() }?.let { Protection.valueOf(it) },
-        myOrgasm = json.optInt("myOrgasm", 0),
-        partnerOrgasm = json.optInt("partnerOrgasm", 0),
-        notes = json.optString("notes"),
-        partnerIds = array("partnerIds"),
-        sexTypeIds = array("sexTypeIds"),
-        locationIds = array("locationIds"),
-        positionIds = array("positionIds"),
-    )
 }

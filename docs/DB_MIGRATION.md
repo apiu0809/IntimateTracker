@@ -10,7 +10,7 @@
 - 已完成迁移：
   - **v1 → v2**：`photo` 表新增 `updated_at INTEGER NOT NULL DEFAULT 0`，用 `COALESCE(deleted_at, created_at)` 回填；照片行参与 WebDAV 逐行同步
   - **v2 → v3**：`sex_type` / `location` 新增 `notes TEXT`（字典管理页的「备注」）
-  - **v3 → v4**：5 张关联表新增 `label TEXT`（名字快照），并去掉指向 `partner` / 4 张字典表的外键（只保留 `record` 级联）；用父表 `name` 回填 `label`。动机见 PRD §3.3「历史真相」：彻底删除词条不能 CASCADE 掉历史关联
+  - **v3 → v4**：5 张关联表新增 `label TEXT`（名字快照），并去掉指向 `partner` / 4 张字典表的外键（只保留 `record` 级联）；用父表 `name` 回填 `label`。动机见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §3「历史真相」：彻底删除词条不能 CASCADE 掉历史关联
   - **v4 → v5**：`position` 删除 `intensity`（姿势强度功能移除）。API 26 的 SQLite 不支持 `DROP COLUMN`，重建表并搬 `id / name / notes / is_builtin / is_hidden / sort_order / created_at / updated_at / deleted_at`；旧强度值直接丢弃（按产品要求不考虑旧版兼容）
 - 迁移已在真机（v1 数据）与模拟器上实际升级验证
 
@@ -19,7 +19,7 @@
 1. **禁止破坏性回退**：release 包绝不调用 `fallbackToDestructiveMigration()`，否则升级即清空数据
 2. **每条迁移显式编写**：`ALTER TABLE` / 重建表，写清注释与影响表
 3. **迁移可测试**：用 `MigrationTestHelper` 从旧 schema JSON 建库，跑迁移后与旧数据比对
-4. **先备份再迁移**（可选增强）：启动时若检测到 `version < 当前`，先把 `tracker.db` 复制为 `tracker.pre-migration.db`，迁移成功后再删
+4. **先备份再迁移**（未实现，可选增强）：启动时若检测到 `version < 当前`，先把 `tracker.db` 复制为 `tracker.pre-migration.db`，迁移成功后再删
 
 ## 落地步骤（下次改 schema 时照做）
 
@@ -36,7 +36,7 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
 val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 ```
 
-4. `DatabaseModule` 增加 `.addMigrations(*Migrations.ALL)`
+4. 确认 `DatabaseModule` 仍使用 `.addMigrations(*Migrations.ALL)`（已有，勿删）
 5. 构建生成 `app/schemas/.../6.json`，提交入库
 6. 加测试：
 
@@ -54,6 +54,10 @@ val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MI
 ```
 
 7. 真机演练：装旧版 → 造数据 → 覆盖安装新版 → 校验数据与关键页面
+
+> 遗留表说明：`template`（v1.5.0 起无 UI 入口）与 `sync_meta`（v1.11 起不再读写）仍在 v5 schema 中。
+> 删除它们会改变表结构，必须按上面的流程做 v6 迁移，并同步更新 `BackupManager.DELETE_ORDER / INSERT_ORDER`
+> 与备份快照清理逻辑；不要只删 Entity。
 
 ## 各类变更的写法
 

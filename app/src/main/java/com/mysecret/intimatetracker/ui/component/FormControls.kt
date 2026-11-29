@@ -237,24 +237,3 @@ fun MultiChipGroup(
         }
     }
 }
-
-@Composable
-fun SingleChipGroup(
-    items: List<Pair<String, String>>,
-    selected: String?,
-    onSelect: (String?) -> Unit,
-) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        items.forEach { (id, label) ->
-            FilterChip(
-                selected = id == selected,
-                onClick = { onSelect(if (selected == id) null else id) },
-                label = { Text(label) },
-            )
-        }
-    }
-}

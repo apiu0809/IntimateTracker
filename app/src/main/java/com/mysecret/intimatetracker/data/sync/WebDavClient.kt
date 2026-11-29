@@ -55,12 +55,6 @@ class OkHttpWebDavClient(
 
     private fun url(path: String) = "$base/${path.trimStart('/')}"
 
-    private fun requestBuilder(path: String, method: String): Request.Builder =
-        Request.Builder()
-            .url(url(path))
-            .header("Authorization", okhttp3.Credentials.basic(user, password))
-            .method(method, null)
-
     override suspend fun propfind(path: String): List<RemoteEntry> = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(url(path))

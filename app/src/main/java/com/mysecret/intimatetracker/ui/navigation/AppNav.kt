@@ -126,7 +126,6 @@ private val secondaryRoutes = setOf(
 
 private const val TAB_FADE_OUT = 90
 private const val TAB_FADE_IN = 210
-private const val PAGE_SLIDE = 300
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable

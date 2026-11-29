@@ -1,6 +1,6 @@
 package com.mysecret.intimatetracker.data.db
 
-/** 内置字典：10 个类型 / 16 个地点 / 12 个姿势（与 PRD v1.1 §4 一致） */
+/** 内置字典：10 个类型 / 16 个地点 / 12 个姿势（与 docs/ARCHITECTURE.md §3 种子数据一致） */
 object SeedData {
 
     data class SexTypeSeed(val id: String, val name: String, val emoji: String, val sort: Int)

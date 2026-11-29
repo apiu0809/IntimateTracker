@@ -4,10 +4,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mysecret.intimatetracker.data.db.AppDatabase
-import com.mysecret.intimatetracker.data.db.SettingEntity
 import com.mysecret.intimatetracker.data.repo.FormField
 import com.mysecret.intimatetracker.data.repo.SettingsRepository
-import com.mysecret.intimatetracker.data.repo.TemplateRepository
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -20,11 +18,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class SettingsAndTemplateTest {
+class SettingsRepositoryTest {
 
     private lateinit var db: AppDatabase
     private lateinit var settings: SettingsRepository
-    private lateinit var templates: TemplateRepository
 
     @Before
     fun setUp() {
@@ -33,7 +30,6 @@ class SettingsAndTemplateTest {
             .allowMainThreadQueries()
             .build()
         settings = SettingsRepository(db.settingsDao(), SyncTrigger { })
-        templates = TemplateRepository(db.templateDao(), SyncTrigger { })
     }
 
     @After
@@ -66,25 +62,5 @@ class SettingsAndTemplateTest {
         settings.setFieldVisible(FormField.PHOTO, false)
 
         assertEquals(FormField.entries.size - 2, settings.visibleCount())
-    }
-
-    @Test
-    fun template_saves_payload_and_lists() = runBlocking {
-        templates.save("模板 A", """{"icon":"🔥","duration":30}""")
-
-        val list = templates.observeAll().first()
-
-        assertEquals(1, list.size)
-        assertEquals("模板 A", list.first().name)
-        assertTrue(list.first().payloadJson.contains("\"duration\":30"))
-    }
-
-    @Test
-    fun deleted_template_disappears_from_list() = runBlocking {
-        val id = templates.save("模板 B", "{}")
-
-        templates.delete(id)
-
-        assertTrue(templates.observeAll().first().isEmpty())
     }
 }

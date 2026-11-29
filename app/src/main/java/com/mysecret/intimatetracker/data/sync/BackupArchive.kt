@@ -173,15 +173,6 @@ object BackupArchive {
         }
     }
 
-    /** 只读 manifest，用来在恢复前给用户看摘要（不读数据库）。 */
-    fun readManifest(zip: File): SnapshotManifest? = runCatching {
-        ZipFile(zip).use { zipFile ->
-            val entry = zipFile.getEntry(MANIFEST_ENTRY) ?: return null
-            val text = zipFile.getInputStream(entry).buffered().use { it.readBytes().decodeToString() }
-            SnapshotManifest.from(Properties().apply { load(text.reader()) })
-        }
-    }.getOrNull()
-
     /**
      * 按需从备份包里解出指定条目（只用于媒体文件）。
      *
@@ -204,24 +195,6 @@ object BackupArchive {
             }
         }
         return written
-    }
-
-    /** 解出数据库快照（只解 DB）。 */
-    fun unpackDb(zip: File, dbTarget: File): Boolean {
-        if (!zip.isFile || zip.length() == 0L) return false
-        dbTarget.parentFile?.mkdirs()
-        return ZipInputStream(zip.inputStream().buffered()).use { input ->
-            var entry: ZipEntry? = input.nextEntry
-            while (entry != null) {
-                if (entry.name == DB_ENTRY) {
-                    dbTarget.outputStream().use { output -> input.copyTo(output) }
-                    return@use true
-                }
-                input.closeEntry()
-                entry = input.nextEntry
-            }
-            false
-        }
     }
 
     private fun readLimited(input: InputStream, limit: Long): String {

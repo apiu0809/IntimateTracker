@@ -34,7 +34,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun recordDao(): RecordDao
     abstract fun settingsDao(): SettingsDao
     abstract fun photoDao(): PhotoDao
-    abstract fun templateDao(): TemplateDao
     abstract fun statsDao(): StatsDao
     abstract fun tombstoneDao(): TombstoneDao
 

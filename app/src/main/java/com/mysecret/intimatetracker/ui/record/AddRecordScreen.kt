@@ -211,7 +211,9 @@ fun AddRecordScreen(
                     val context = LocalContext.current
                     val picker = rememberLauncherForActivityResult(
                         ActivityResultContracts.PickMultipleVisualMedia(9),
-                    ) { uris -> if (uris.isNotEmpty()) viewModel.addUris(uris) }
+                    ) { uris ->
+                        if (uris.isNotEmpty() && !viewModel.addUris(uris)) showPhotoLimit = true
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(viewModel.existingPhotos) { photo ->
                             AsyncImage(

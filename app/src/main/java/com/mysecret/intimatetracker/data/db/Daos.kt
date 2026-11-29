@@ -7,8 +7,6 @@ import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
-private const val NOT_DELETED = "deleted_at IS NULL"
-
 @Dao
 interface PartnerDao {
     @Query("SELECT * FROM partner WHERE deleted_at IS NULL AND is_archived = 0 ORDER BY sort_order, name")
@@ -252,9 +250,6 @@ interface LocationDao {
 
 @Dao
 interface RecordDao {
-    @Query("SELECT * FROM record WHERE deleted_at IS NULL AND timestamp BETWEEN :from AND :to ORDER BY timestamp")
-    fun observeRange(from: Long, to: Long): Flow<List<RecordEntity>>
-
     @Query("SELECT * FROM record WHERE id = :id AND deleted_at IS NULL")
     suspend fun find(id: String): RecordEntity?
 
@@ -273,20 +268,6 @@ interface RecordDao {
 
     @Query("SELECT * FROM record WHERE id = :id")
     suspend fun findIncludingDeleted(id: String): RecordEntity?
-
-    /** 本地数据版本：所有可同步表的最大 updated_at（含墓碑时间），用于判断本地是否有新改动。 */
-    @Query(
-        "SELECT MAX(v) FROM (" +
-            "SELECT MAX(updated_at) AS v FROM record " +
-            "UNION ALL SELECT MAX(updated_at) FROM partner " +
-            "UNION ALL SELECT MAX(updated_at) FROM sex_type " +
-            "UNION ALL SELECT MAX(updated_at) FROM position " +
-            "UNION ALL SELECT MAX(updated_at) FROM toy " +
-            "UNION ALL SELECT MAX(updated_at) FROM location " +
-            "UNION ALL SELECT MAX(updated_at) FROM photo " +
-            "UNION ALL SELECT MAX(deleted_at) FROM tombstone)"
-    )
-    suspend fun dataVersion(): Long?
 
     @Query("SELECT COUNT(*) FROM record WHERE deleted_at IS NULL")
     suspend fun countActive(): Int
@@ -309,14 +290,8 @@ interface RecordDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun linkLocation(ref: RecordLocationCrossRef)
 
-    @Query("SELECT COUNT(*) FROM record_partner_cross_ref WHERE record_id = :recordId")
-    suspend fun partnerLinks(recordId: String): Int
-
     @Query("SELECT COUNT(*) FROM record_partner_cross_ref WHERE partner_id = :partnerId")
     suspend fun partnerLinkCount(partnerId: String): Int
-
-    @Query("SELECT timestamp FROM record WHERE deleted_at IS NULL ORDER BY timestamp")
-    suspend fun allTimestamps(): List<Long>
 
     @Query(
         """
@@ -608,18 +583,4 @@ interface PhotoDao {
 
     @Query("SELECT * FROM photo")
     suspend fun allForSync(): List<PhotoEntity>
-
-    @Query("SELECT * FROM photo WHERE id = :id")
-    suspend fun byId(id: String): PhotoEntity?
-}
-@Dao
-interface TemplateDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(template: TemplateEntity)
-
-    @Query("SELECT * FROM template WHERE deleted_at IS NULL ORDER BY created_at DESC")
-    fun observeAll(): Flow<List<TemplateEntity>>
-
-    @Query("UPDATE template SET deleted_at = :now WHERE id = :id")
-    suspend fun softDelete(id: String, now: Long)
 }

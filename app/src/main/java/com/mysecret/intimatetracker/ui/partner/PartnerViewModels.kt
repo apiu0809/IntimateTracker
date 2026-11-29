@@ -124,10 +124,6 @@ class PartnerEditViewModel @Inject constructor(
         }
     }
 
-    fun clearAvatar() {
-        avatarPath = null
-    }
-
     /** 重名时提示；非空表示有待确认的同名伴侣（可能已被删除）。 */
     var duplicate by mutableStateOf<PartnerEntity?>(null)
         private set

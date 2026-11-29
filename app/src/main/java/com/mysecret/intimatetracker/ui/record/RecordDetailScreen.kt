@@ -78,7 +78,6 @@ import com.mysecret.intimatetracker.ui.component.rememberAnimationsEnabled
 import com.mysecret.intimatetracker.ui.theme.PartnerColors
 import java.io.File
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -475,7 +474,3 @@ private fun PhotoCard(
         }
     }
 }
-
-@Suppress("unused")
-private fun RecordEntity.dateOrNull(): LocalDate? =
-    Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()

@@ -2,6 +2,9 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+> 本文件同时是应用内「更新日志」的数据源（构建时复制进 APK assets），也是 Release notes 的唯一来源。
+> 只追加、不改写已发布的历史；日常开发无需通读，发版时新增本节即可。重大版本摘要见 [`docs/HISTORY.md`](docs/HISTORY.md)。
+
 ## [1.14.0] - 2026-11-30
 
 ### 新增

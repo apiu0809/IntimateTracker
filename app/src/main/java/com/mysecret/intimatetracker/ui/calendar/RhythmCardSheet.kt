@@ -43,7 +43,6 @@ import com.mysecret.intimatetracker.data.repo.RhythmBand
 import com.mysecret.intimatetracker.data.repo.RhythmCalculator
 import com.mysecret.intimatetracker.data.repo.RhythmStats
 import com.mysecret.intimatetracker.domain.RhythmSettings
-import java.text.NumberFormat
 
 /**
  * 圆环弧的颜色：常态 → 主色，偏长 → 第三色，超期 → 错误色；关闭「彩色化」后一律主色。
@@ -320,6 +319,3 @@ private fun SegmentedRow(
         }
     }
 }
-
-@Suppress("unused")
-private fun formatDays(days: Int): String = NumberFormat.getIntegerInstance().format(days)

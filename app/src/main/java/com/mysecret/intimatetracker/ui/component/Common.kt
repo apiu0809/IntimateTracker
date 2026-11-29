@@ -95,16 +95,6 @@ fun EmptyState(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
-fun SectionHeader(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLargeEmphasized,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-    )
-}
-
 /**
  * 通用页面骨架：紧凑标题栏（56dp，比 Material 默认 64dp 矮），
  * 可通过 [showTitleBar] 完全隐藏（日历页用）。
