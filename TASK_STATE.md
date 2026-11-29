@@ -338,7 +338,9 @@ S4 已交付：WebDAV v2 同步（客户端/合并/设置页/测试）、应用�
 - 变更：`WheelColumn` 改为 `LazyColumn` + `snapFlingBehavior(SnapLayoutInfoProvider(state, Center), exponentialDecay(frictionMultiplier = 1.1f), spring(StiffnessMediumLow))`；选中项取离视口中心最近的一格，停稳后才回写并触发轻反馈。
 - 为什么不用 `rememberSnapFlingBehavior` 直接用默认值：默认衰减（spline）在模拟器上一次短甩能冲到列表尽头，1.1 的指数衰减更接近「再走几格就停」。
 - 验证：模拟器上同一手势的中间帧与最终帧不同（确实在松手后继续滚动），初始选中项仍居中；JVM 单测 105 项全绿；真机已装同版本测试包（未发新版本号）。
+- 追加（同日）：时 / 分滚轮用 `Int.MAX_VALUE` 虚拟长度 + 取模做无限循环（23→00、59→00）；每格按离中心距离做 `rotationX` / `cameraDistance` / 缩放淡出的 3D 圆柱投影，一屏 5 条收到 3 条（行高 38dp），弹窗更矮；年 / 月不循环、只上 3D。
 - 待办：确认手感后再发 v1.12.1。
+
 ## 3. 剩余事项（2026-10-24 按代码核对后重写）
 > 旧版本节停留在 S1 阶段。核对后确认已落地、可从待办移除的：S2/S3/S4 全部功能、伴侣头像（导入/中心裁切 512px/更换/移除）、
 > 简化输入（已改为记录表单内 `SimplifiedInputSheet`）、偏好设置、应用锁、WebDAV、导出/清空、Room v2 迁移、应用图标。

@@ -22,7 +22,6 @@ import androidx.compose.foundation.gestures.snapping.snapFlingBehavior
 import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import kotlinx.coroutines.flow.filter
 import androidx.compose.foundation.pager.HorizontalPager
@@ -53,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -72,7 +72,10 @@ import com.mysecret.intimatetracker.domain.RecordClock
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.launch
 
 /**
@@ -361,6 +364,7 @@ private fun TimeSection(
             selected = hour,
             onSelect = onHourChange,
             modifier = Modifier.width(76.dp),
+            repeatable = true,
         )
         Text(
             text = ":",
@@ -372,6 +376,7 @@ private fun TimeSection(
             selected = minute,
             onSelect = onMinuteChange,
             modifier = Modifier.width(76.dp),
+            repeatable = true,
         )
     }
 }
@@ -451,11 +456,11 @@ private fun YearMonthPicker(
 }
 
 /**
- * 单列滚轮：`LazyColumn` + 官方 snapping 的 fling 行为（吸附到视口中心）。
+ * 单列滚轮：`LazyColumn` + 官方 snapping（吸附到视口中心）+ 3D 圆柱投影。
  *
- * 和 VerticalPager 的差别在「松手之后」：pager 会先算一个目标页再弹过去；
- * 这里先用 `exponentialDecay` 继续滑、逐渐减速，再由 `snapFlingBehavior` 吸附到最近一格，
- * 也就是 iOS 滚轮那种「短促一甩还会继续走一段」的手感。
+ * - 松手后先用 `exponentialDecay` 继续滑、逐渐减速，再由 `snapFlingBehavior` 吸附到最近一格；
+ * - 每一格按「离视口中心多远」做 rotationX / 缩放 / 淡出，距离越远越像滚到圆柱背面；
+ * - [repeatable] 打开时用「Int.MAX_VALUE 虚拟长度 + 取模」实现无限循环（时 / 分用，年 / 月不用）。
  */
 @Composable
 private fun WheelColumn(
@@ -463,12 +468,23 @@ private fun WheelColumn(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    repeatable: Boolean = false,
 ) {
-    val rows = 5
-    val itemHeight = 34.dp
-    val state = rememberLazyListState(
-        initialFirstVisibleItemIndex = values.indexOf(selected).coerceAtLeast(0),
-    )
+    // 3D 透视下外侧两格被压扁，一屏三格已经有滚轮的纵深感，弹窗也能矮一截。
+    val rows = 3
+    val itemHeight = 38.dp
+    val itemHeightPx = with(LocalDensity.current) { itemHeight.toPx() }
+    val selectedIndex = values.indexOf(selected).coerceAtLeast(0)
+    val count = if (repeatable) Int.MAX_VALUE else values.size
+    val initialIndex = remember(repeatable, selectedIndex, values.size) {
+        if (repeatable) {
+            val mid = Int.MAX_VALUE / 2
+            mid - mid % values.size + selectedIndex
+        } else {
+            selectedIndex
+        }
+    }
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val haptics = LocalHapticFeedback.current
     // 松手后的滑行距离：指数衰减比默认 spline 更「短一点」，短促一甩大约再走几格就停，
     // 不会一路冲到列表尽头；吸附用偏软的弹簧，落格没有硬拽感。
@@ -485,7 +501,7 @@ private fun WheelColumn(
             .filter { !it }
             .collect {
                 centeredIndex(state)?.let { index ->
-                    onSelect(values[index])
+                    onSelect(values[index % values.size])
                     if (!first) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     first = false
                 }
@@ -497,12 +513,14 @@ private fun WheelColumn(
         contentPadding = PaddingValues(vertical = itemHeight * ((rows - 1) / 2)),
         modifier = modifier.height(itemHeight * rows),
     ) {
-        itemsIndexed(values) { index, value ->
+        items(count = count) { index ->
+            val value = values[index % values.size]
             Box(Modifier.fillMaxWidth().height(itemHeight), contentAlignment = Alignment.Center) {
                 WheelItem(
                     text = value.toString().padStart(if (values.last() >= 100) 4 else 2, '0'),
                     listState = state,
                     index = index,
+                    itemHeightPx = itemHeightPx,
                 )
             }
         }
@@ -510,27 +528,40 @@ private fun WheelColumn(
 }
 
 /**
- * 一格数字：底下一层是常态色，上面盖一层主色，靠 graphicsLayer 在绘制阶段按「离视口中心多远」
- * 调透明度与缩放——布局偏移是每帧变化的，只在绘制阶段读，避免滚动时整列反复重组。
+ * 一格数字：整体按离中心的距离做圆柱投影（rotationX + 缩放 + 淡出），
+ * 颜色再叠一层「底灰 + 主色」混合。所有偏移都在绘制阶段读，滚动时不会整列重组。
  */
 @Composable
 private fun WheelItem(
     text: String,
     listState: LazyListState,
     index: Int,
+    itemHeightPx: Float,
 ) {
     val base = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val delta = centerDelta(listState, index)
+                val theta = (delta / itemHeightPx) * ANGLE_PER_ROW_RAD
+                val cosine = cos(theta).coerceAtLeast(0.15f)
+                rotationX = -theta * 180f / PI.toFloat()
+                cameraDistance = CAMERA_DISTANCE_FACTOR * density
+                scaleX = cosine
+                scaleY = cosine
+                alpha = cosine
+                translationY = itemHeightPx * RADIUS_ROWS * (sin(theta) - theta)
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
             text = text,
             style = MaterialTheme.typography.titleLarge,
             color = base,
             modifier = Modifier.graphicsLayer {
-                val highlight = highlightOf(listState, index)
-                alpha = 0.30f + 0.70f * highlight
-                scaleX = 0.70f + 0.30f * highlight
-                scaleY = scaleX
+                alpha = 0.40f + 0.60f * highlightOf(listState, index)
             },
         )
         Text(
@@ -538,13 +569,18 @@ private fun WheelItem(
             style = MaterialTheme.typography.titleLarge,
             color = accent,
             modifier = Modifier.graphicsLayer {
-                val highlight = highlightOf(listState, index)
-                alpha = highlight
-                scaleX = 0.70f + 0.30f * highlight
-                scaleY = scaleX
+                alpha = highlightOf(listState, index)
             },
         )
     }
+}
+
+/** 格子中心相对视口中心的偏移（像素，向下为正）；只在绘制阶段调用。 */
+private fun centerDelta(state: LazyListState, index: Int): Float {
+    val info = state.layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return 0f
+    val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+    return (item.offset + item.size / 2f) - center
 }
 
 /** 0 = 偏离中心一格以上，1 = 正对中心；只在绘制阶段调用。 */
@@ -562,6 +598,11 @@ private fun centeredIndex(state: LazyListState): Int? {
     val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
     return info.visibleItemsInfo.minByOrNull { abs((it.offset + it.size / 2) - center) }?.index
 }
+
+/** 每行倾斜角度：越大圆柱越「弯」，三行布局下 26° 左右比较接近 iOS。 */
+private val ANGLE_PER_ROW_RAD = (45f * PI / 180.0).toFloat()
+private const val CAMERA_DISTANCE_FACTOR = 5f
+private const val RADIUS_ROWS = 3.5f
 private const val FIRST_YEAR = 1900
 private const val LAST_YEAR = 2100
 private val MONTH_COUNT = (LAST_YEAR - FIRST_YEAR + 1) * 12
