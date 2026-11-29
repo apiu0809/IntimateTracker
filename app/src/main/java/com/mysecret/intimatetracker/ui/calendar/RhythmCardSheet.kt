@@ -227,12 +227,6 @@ fun RhythmCustomizeDialog(
                         selectedIndex = if (draft.partnerOnly) 1 else 0,
                         onSelect = { draft = draft.copy(partnerOnly = it == 1) },
                     )
-                    ToggleRow(
-                        title = "排除只有自慰的日子",
-                        subtitle = "只有自慰记录的日子不算活动",
-                        checked = draft.excludeSolo,
-                        onCheckedChange = { draft = draft.copy(excludeSolo = it) },
-                    )
                     StepperRow(
                         title = "资料范围",
                         subtitle = "最近几个有记录的日子会纳入计算，影响节奏与最长间隔",

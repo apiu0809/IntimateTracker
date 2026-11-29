@@ -90,6 +90,36 @@ class RecordIconsTest {
     }
 
     @Test
+    fun `solo without type falls back to hand icon`() {
+        assertEquals(listOf("🖐️"), RecordIcons.derive(null, emptyList(), false, null, null, solo = true))
+    }
+
+    @Test
+    fun `solo with a type keeps the type icon`() {
+        assertEquals(listOf("👅"), RecordIcons.derive(null, listOf("口交"), false, null, null, solo = true))
+    }
+
+    @Test
+    fun `solo fallback stays first and star second`() {
+        assertEquals(listOf("🖐️", "⭐"), RecordIcons.derive(null, emptyList(), false, null, 4, solo = true))
+    }
+
+    @Test
+    fun `solo fallback goes before toy`() {
+        assertEquals(listOf("🖐️", "🍆"), RecordIcons.derive(null, emptyList(), true, null, null, solo = true))
+    }
+
+    @Test
+    fun `custom icon wins over solo fallback`() {
+        assertEquals(listOf("🔥"), RecordIcons.derive("🔥", emptyList(), false, null, null, solo = true))
+    }
+
+    @Test
+    fun `partnered record without type keeps no icon`() {
+        assertEquals(emptyList<String>(), RecordIcons.derive(null, emptyList(), false, null, null, solo = false))
+    }
+
+    @Test
     fun `day shows at most two icons after dedup`() {
         val first = listOf("🖐️", "🌟")
         val second = listOf("🖐️", "🍆")

@@ -31,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -65,6 +67,7 @@ import com.mysecret.intimatetracker.data.db.RecordListRow
 import com.mysecret.intimatetracker.ui.component.AppBottomSheet
 import com.mysecret.intimatetracker.ui.component.RecordRowItem
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
+import com.mysecret.intimatetracker.ui.component.filterLabel
 import com.mysecret.intimatetracker.ui.component.rememberAnimationsEnabled
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -92,8 +95,18 @@ fun HistoryScreen(
     ScreenScaffold(
         title = stringResource(R.string.history_title),
         actions = {
-            IconButton(onClick = { showFilter = true }) {
-                Icon(Icons.Outlined.FilterList, contentDescription = "筛选")
+            // 筛选生效时给图标加角标：历史页没有别的地方能看出「正在筛选」
+            BadgedBox(
+                badge = {
+                    val count = viewModel.filter.activeCount
+                    if (count > 0) {
+                        Badge { Text(count.toString()) }
+                    }
+                },
+            ) {
+                IconButton(onClick = { showFilter = true }) {
+                    Icon(Icons.Outlined.FilterList, contentDescription = "筛选")
+                }
             }
         },
     ) { modifier ->
@@ -371,13 +384,13 @@ private fun HistoryFilterSheet(
             ExpressiveFilterChip(
                 selected = filter.onlySolo,
                 onClick = viewModel::toggleOnlySolo,
-                label = "自慰",
+                label = stringResource(R.string.filter_solo),
             )
             partners.forEach { partner ->
                 ExpressiveFilterChip(
                     selected = partner.id in filter.partnerIds,
                     onClick = { viewModel.togglePartner(partner.id) },
-                    label = partner.name,
+                    label = partner.filterLabel(),
                 )
             }
         }

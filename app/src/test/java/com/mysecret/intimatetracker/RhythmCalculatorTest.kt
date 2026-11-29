@@ -75,19 +75,6 @@ class RhythmCalculatorTest {
     }
 
     @Test
-    fun `exclude solo drops masturbation only days`() {
-        val entries = listOf(
-            entry(at(4), types = listOf("自慰")),
-            entry(at(2), types = listOf("口交"), partner = "p1"),
-        )
-        val settings = RhythmSettings(excludeSolo = true)
-
-        val stats = RhythmCalculator.compute(entries, settings, now, zone)
-
-        assertEquals(2, stats.daysSinceLast)
-    }
-
-    @Test
     fun `range limits counted days`() {
         val entries = (0L..5L).map { entry(at(it)) }
         val settings = RhythmSettings(rangeDays = 3)
@@ -172,21 +159,6 @@ class RhythmCalculatorTest {
     }
 
     @Test
-    fun `partner only and exclude solo combine`() {
-        val entries = listOf(
-            entry(at(6), types = listOf("自慰")),
-            entry(at(4), types = listOf("口交"), partner = "p1"),
-            entry(at(1), types = listOf("自慰")),
-        )
-        val settings = RhythmSettings(partnerOnly = true, excludeSolo = true)
-
-        val stats = RhythmCalculator.compute(entries, settings, now, zone)
-
-        assertEquals(4, stats.daysSinceLast)
-        assertEquals(1, stats.recordsInRange)
-    }
-
-    @Test
     fun `range one disables usual range`() {
         val entries = listOf(entry(at(5)), entry(at(2), partner = "p1"))
         val stats = RhythmCalculator.compute(entries, RhythmSettings(rangeDays = 1), now, zone)
@@ -244,12 +216,12 @@ class RhythmCalculatorTest {
     }
 
     @Test
-    fun `solo filter only counts masturbation records`() {
+    fun `solo filter counts records without a partner regardless of type`() {
         val entries = listOf(
             entry(at(10), partner = "p1"),
             entry(at(3), partner = "p2"),
-            entry(at(7), types = listOf("自慰")),
-            entry(at(20), types = listOf("自慰")),
+            entry(at(7), types = listOf("口交")), // 一个人，类型不是自慰
+            entry(at(20)), // 一个人，没选类型
         )
         val onlySolo = CalendarFilter(onlySolo = true)
         val stats = RhythmCalculator.compute(entries.filter { onlySolo.matches(it) }, RhythmSettings(), now, zone)

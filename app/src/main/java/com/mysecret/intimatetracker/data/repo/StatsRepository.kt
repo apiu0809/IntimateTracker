@@ -48,17 +48,30 @@ class StatsRepository @Inject constructor(
     private val db: AppDatabase,
 ) {
 
-    suspend fun load(from: Long, to: Long, partnerId: String?): StatsSnapshot {
+    /**
+     * 一次统计查询。
+     *
+     * - [partnerId] 非空：只统计与该伴侣关联的记录
+     * - [soloOnly]：只统计一个人（`is_solo = 1`）的记录
+     *
+     * 两者互斥；都为默认值时统计全部记录（含一个人）。
+     */
+    suspend fun load(
+        from: Long,
+        to: Long,
+        partnerId: String?,
+        soloOnly: Boolean = false,
+    ): StatsSnapshot {
         val dao = db.statsDao()
-        val total = dao.total(from, to, partnerId)
-        val solo = dao.soloCount(from, to, partnerId)
+        val total = dao.total(from, to, partnerId, soloOnly)
+        val solo = dao.soloCount(from, to, partnerId, soloOnly)
         val nonSolo = (total - solo).coerceAtLeast(0)
 
-        val duration = dao.durationStats(from, to, partnerId)
-        val satisfaction = dao.satisfactionStats(from, to, partnerId)
-        val orgasm = dao.orgasmStats(from, to, partnerId)
-        val ratedCount = dao.protectionRisked(from, to, partnerId)
-        val protectedCount = dao.protectionUsed(from, to, partnerId)
+        val duration = dao.durationStats(from, to, partnerId, soloOnly)
+        val satisfaction = dao.satisfactionStats(from, to, partnerId, soloOnly)
+        val orgasm = dao.orgasmStats(from, to, partnerId, soloOnly)
+        val ratedCount = dao.protectionRisked(from, to, partnerId, soloOnly)
+        val protectedCount = dao.protectionUsed(from, to, partnerId, soloOnly)
 
         // 统计走「历史真相」：已删除的字典项仍参与排行，名字后加「（已删除）」；
         // 已彻底删除（物理删行）的项用关联快照补名，排行与分母都不缩水。
@@ -80,11 +93,11 @@ class StatsRepository @Inject constructor(
         )
         val partnerNames = db.partnerDao().all().associate { it.id to it.name }
 
-        val withLocation = dao.recordsWithLocation(from, to, partnerId)
-        val withPosition = dao.recordsWithPosition(from, to, partnerId)
-        val withToy = dao.recordsWithToy(from, to, partnerId)
+        val withLocation = dao.recordsWithLocation(from, to, partnerId, soloOnly)
+        val withPosition = dao.recordsWithPosition(from, to, partnerId, soloOnly)
+        val withToy = dao.recordsWithToy(from, to, partnerId, soloOnly)
 
-        val weekdayRows = dao.weekdayCounts(from, to, partnerId).associate { it.weekday to it.count }
+        val weekdayRows = dao.weekdayCounts(from, to, partnerId, soloOnly).associate { it.weekday to it.count }
         val weekdays = (0..6).map { index ->
             // UI 顺序：周一..周日；SQL weekday: 0=周日
             val sqlDay = if (index == 6) 0 else index + 1
@@ -93,7 +106,7 @@ class StatsRepository @Inject constructor(
 
         return StatsSnapshot(
             total = total,
-            partnerCount = dao.partnerCount(from, to, partnerId),
+            partnerCount = dao.partnerCount(from, to, partnerId, soloOnly),
             solo = solo,
             avgSatisfaction = round1(satisfaction.total.orZero(), satisfaction.count.orZero()),
             avgDuration = (duration.total.orZero().toDouble() / duration.count.orZero().coerceAtLeast(1)).toInt(),
@@ -103,24 +116,24 @@ class StatsRepository @Inject constructor(
             partnerOrgasm = orgasm.count.orZero(),
             avgMyOrgasm = round1(orgasm.total.orZero(), total),
             avgPartnerOrgasm = round1(orgasm.count.orZero(), nonSolo),
-            types = named(dao.typeCounts(from, to, partnerId), typeNames, total),
-            locations = named(dao.locationCounts(from, to, partnerId), locationNames, withLocation),
-            positions = named(dao.positionCounts(from, to, partnerId), positionNames, withPosition),
-            toys = named(dao.toyCounts(from, to, partnerId), toyNames, withToy),
+            types = named(dao.typeCounts(from, to, partnerId, soloOnly), typeNames, total),
+            locations = named(dao.locationCounts(from, to, partnerId, soloOnly), locationNames, withLocation),
+            positions = named(dao.positionCounts(from, to, partnerId, soloOnly), positionNames, withPosition),
+            toys = named(dao.toyCounts(from, to, partnerId, soloOnly), toyNames, withToy),
             initiators = named(
-                dao.initiatorCounts(from, to, partnerId),
+                dao.initiatorCounts(from, to, partnerId, soloOnly),
                 mapOf("ME" to "我", "PARTNER" to "伴侣", "BOTH" to "双方"),
-                dao.initiatorCounts(from, to, partnerId).sumOf { it.count },
+                dao.initiatorCounts(from, to, partnerId, soloOnly).sumOf { it.count },
             ),
             weekdays = weekdays,
             filledTypes = total,
             filledLocations = withLocation,
             filledPositions = withPosition,
             filledToys = withToy,
-            monthActivities = dao.monthCounts(from, to, partnerId).map { MonthPoint(it.month, it.count) },
-            monthDurations = dao.monthDurations(from, to, partnerId).map { MonthPoint(it.month, it.count) },
-            monthOrgasms = dao.monthOrgasms(from, to, partnerId).map { MonthPoint(it.month, it.count) },
-            partnerActivities = named(dao.observePartnerActivity(from, to, partnerId).first(), partnerNames, total),
+            monthActivities = dao.monthCounts(from, to, partnerId, soloOnly).map { MonthPoint(it.month, it.count) },
+            monthDurations = dao.monthDurations(from, to, partnerId, soloOnly).map { MonthPoint(it.month, it.count) },
+            monthOrgasms = dao.monthOrgasms(from, to, partnerId, soloOnly).map { MonthPoint(it.month, it.count) },
+            partnerActivities = named(dao.observePartnerActivity(from, to, partnerId, soloOnly).first(), partnerNames, total),
         )
     }
 

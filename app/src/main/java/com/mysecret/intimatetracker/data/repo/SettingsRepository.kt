@@ -57,7 +57,6 @@ class SettingsRepository @Inject constructor(
             longGapDays = int(RhythmSettings.KEY_LONG_GAP, 14),
             weeklyUnit = bool(RhythmSettings.KEY_WEEKLY, false),
             partnerOnly = bool(RhythmSettings.KEY_PARTNER_ONLY, false),
-            excludeSolo = bool(RhythmSettings.KEY_EXCLUDE_SOLO, false),
             rangeDays = int(RhythmSettings.KEY_RANGE, 10),
             showLongestGap = bool(RhythmSettings.KEY_SHOW_LONGEST, true),
         )
@@ -69,7 +68,6 @@ class SettingsRepository @Inject constructor(
         put(RhythmSettings.KEY_LONG_GAP, settings.longGapDays.toString())
         put(RhythmSettings.KEY_WEEKLY, settings.weeklyUnit.toString())
         put(RhythmSettings.KEY_PARTNER_ONLY, settings.partnerOnly.toString())
-        put(RhythmSettings.KEY_EXCLUDE_SOLO, settings.excludeSolo.toString())
         put(RhythmSettings.KEY_RANGE, settings.rangeDays.toString())
         put(RhythmSettings.KEY_SHOW_LONGEST, settings.showLongestGap.toString())
     }

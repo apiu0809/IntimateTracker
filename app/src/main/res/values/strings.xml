@@ -39,8 +39,7 @@
     <string name="calendar_filter">筛选</string>    <string name="calendar_filter_title">筛选日历活动</string>
     <string name="calendar_filter_clear">清除</string>
     <string name="calendar_filter_selected">已选 %1$d/%2$d</string>
-    <string name="calendar_filter_only_solo">自慰</string>
-    <string name="calendar_filter_no_partner">无伴侣</string>
+    <string name="filter_solo">一个人</string>
     <string name="calendar_filtered">已筛选</string>
     <string name="calendar_days_ago">距上次活动天数</string>
     <string name="calendar_days_ago_partner">距上次与伴侣活动天数</string>
@@ -51,6 +50,7 @@
     <string name="calendar_ring_desc_none">还没有记录</string>
     <string name="calendar_usual">通常</string>
     <string name="calendar_no_records">这天没有记录</string>
+    <string name="calendar_no_matching_records">这天没有符合筛选的记录</string>
     <string name="calendar_records_count">%1$d 条记录</string>
     <string name="placeholder_calendar">日历与节奏卡将在 S2 实现</string>
 
@@ -150,7 +150,6 @@
     <string name="record_save_template">保存为模板</string>
     <string name="record_save_failed">保存失败</string>
     <string name="record_initiator">主动方</string>
-    <string name="record_solo">无 / 单人</string>
     <string name="record_solo_title">一个人</string>
     <string name="record_added">已保存</string>
     <string name="action_confirm">确定</string>
@@ -176,15 +175,15 @@
     <string name="stats_period_year">本年</string>
     <string name="stats_period_month">本月</string>
     <string name="stats_partner">伴侣</string>
-    <string name="stats_partner_all">所有伴侣</string>
+    <string name="stats_partner_all">全部</string>
     <string name="stats_filled_header">%1$d 条记录中，有 %2$d 条填了这项</string>
     <string name="stats_percent_hint">一条记录可以有多个选项，所以百分比加起来可能超过 100%。</string>
     <string name="stats_total">总计：%1$d</string>
     <string name="stats_weekday">星期活动分布</string>
-    <string name="stats_partner_rank">各伴侣的活动</string>
+    <string name="stats_partner_rank">和谁的活动</string>
     <string name="stats_card_activity">活动</string>
     <string name="stats_card_partners">伴侣人数</string>
-    <string name="stats_card_solo">自慰</string>
+    <string name="stats_card_solo">一个人</string>
     <string name="stats_card_satisfaction">平均满意度</string>
     <string name="stats_card_avg_duration">平均时长</string>
     <string name="stats_card_total_duration">总时长</string>

@@ -194,7 +194,7 @@ fun AddRecordScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = form.icon ?: "—",
+                            text = viewModel.previewIcon ?: "—",
                             style = MaterialTheme.typography.headlineSmall,
                         )
                         Text(

@@ -42,7 +42,6 @@ class RhythmSettingsPersistenceTest {
         assertEquals(14, s.longGapDays)
         assertEquals(false, s.weeklyUnit)
         assertEquals(false, s.partnerOnly)
-        assertEquals(false, s.excludeSolo)
         assertEquals(10, s.rangeDays)
         assertEquals(true, s.showLongestGap)
     }
@@ -55,7 +54,6 @@ class RhythmSettingsPersistenceTest {
             longGapDays = 21,
             weeklyUnit = true,
             partnerOnly = true,
-            excludeSolo = true,
             rangeDays = 5,
             showLongestGap = false,
         )

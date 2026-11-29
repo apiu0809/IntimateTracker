@@ -78,6 +78,15 @@ class AddRecordViewModel @Inject constructor(
     var form by mutableStateOf(RecordForm())
         private set
 
+    /**
+     * 表单顶部的图标预览。
+     *
+     * 和列表同一口径：没手选图标时，单人也显示 🖐️，避免「保存前是空、保存后突然出现」。
+     * 只用于预览，不写回 [RecordForm.icon]——否则以后加伴侣还会留着这枚图标。
+     */
+    val previewIcon: String?
+        get() = form.icon ?: if (form.partnerIds.isEmpty()) RecordIcons.SOLO_ICON else null
+
     val visibility = settingsRepository.observeFormVisibility()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FormField.entries.associateWith { true })
 

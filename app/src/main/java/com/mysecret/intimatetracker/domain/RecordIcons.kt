@@ -5,7 +5,7 @@ import com.mysecret.intimatetracker.domain.model.Protection
 /**
  * 记录图标的默认映射规则。
  *
- * 排序：自定义图标（若有）永远第一，**星级永远第二**，其余（类型 → 情趣用品 → 防护）依次在后。
+ * 排序：自定义图标（若有）永远第一，**星级永远第二**，其余（类型／一个人兜底 → 情趣用品 → 防护）依次在后。
  * 日历上每天最多显示 [MAX_CALENDAR_ICONS] 个图标。
  */
 object RecordIcons {
@@ -14,6 +14,7 @@ object RecordIcons {
 
     const val TOY_ICON = "🍆"
     const val PROTECTION_ICON = "☔"
+    const val SOLO_ICON = "🖐️"
     const val SATISFACTION_FIVE = "🌟"
     const val SATISFACTION_FOUR = "⭐"
 
@@ -30,7 +31,7 @@ object RecordIcons {
 
     /** 性爱类型 → 图标（未列出的类型不产生图标）。 */
     val TYPE_ICONS: Map<String, String> = mapOf(
-        "自慰" to "🖐️",
+        "自慰" to SOLO_ICON,
         "指交" to "☝️",
         "BDSM" to "⛓️",
         "口交" to "👅",
@@ -42,11 +43,15 @@ object RecordIcons {
         hasToy: Boolean,
         protection: Protection?,
         satisfaction: Int?,
+        solo: Boolean = false,
     ): List<String> {
         val others = ArrayList<String>()
         customIcon?.takeIf { it.isNotBlank() }?.let { others += it }
         // 已删类型的名字带「（已删除）」后缀，图标映射按去掉后缀的名字匹配，历史记录仍然显示原图标
         typeNames.forEach { raw -> TYPE_ICONS[raw.withoutDeletedMarker()]?.let { if (it !in others) others += it } }
+        // 一个人且没选类型：用 🖐️ 兜底，让「单人」在日历和记录行上始终看得见。
+        // 自定义图标是用户显式选择，优先于兜底；类型图标已有时也不重复加。
+        if (solo && others.isEmpty()) others += SOLO_ICON
         if (hasToy) others += TOY_ICON
         if (protection == Protection.YES) others += PROTECTION_ICON
 

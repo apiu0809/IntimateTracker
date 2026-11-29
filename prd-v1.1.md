@@ -177,7 +177,7 @@ CREATE TABLE record (
   protection_used TEXT,                    -- YES | NO | UNKNOWN，NULL = 未填
   my_orgasm_count INTEGER NOT NULL DEFAULT 0,
   partner_orgasm_count INTEGER NOT NULL DEFAULT 0,
-  is_solo INTEGER NOT NULL DEFAULT 0,      -- 自慰/单人：无伴侣时置 1
+  is_solo INTEGER NOT NULL DEFAULT 0,      -- 一个人：无伴侣时置 1（等价于「自慰」）
   notes TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
@@ -353,7 +353,7 @@ Scaffold
 |---|---|---|
 | 记录图标 | `EmojiPickerDialog` | 5 分类 63 个（基本 6 / 行为 14 / 地点 14 / 情感 12 / 趣味 17），含「重设」「保存」；默认取主类型 emoji |
 | 照片 | `PhotoPicker`（系统多选）→ 复制到 `filesDir/images/yyyy/MM/<uuid>.jpg` | 单张压到长边 ≤2048、质量 85；写入 `photo` 表 |
-| 伴侣 | `FlowRow` 多选 Chip（含"无/单人"项） | 选"无/单人"时 `is_solo=1` 且清空伴侣；**编辑时**已删/已归档的已选伴侣同样显示并标「（已删除）」 |
+| 伴侣 | `FlowRow` 多选 Chip | 不选任何伴侣 = 一个人（`is_solo=1`）；**编辑时**已删/已归档的已选伴侣同样显示并标「（已删除）」 |
 | 主动方 | 下拉 | 我 / 伴侣 / 双方 / 未设置 |
 | 时长 | 5 个预设 Chip(10/30/45/60/120) + `−` `+` 步进（步长 5，0–600） | 点 Chip 覆盖；`− +` 从当前值增减；未设置为 NULL |
 | 满意度 | 5 个星标 | 点第 n 颗 = n；再点同颗清零 |
@@ -393,7 +393,7 @@ TabRow（可滚动，9 项）：总览 / 性爱类型 / 地点 / 姿势 / 情趣
 
 | Tab | 内容 |
 |---|---|
-| 总览 | **11 张 StatCard**（2 列网格）：活动、伴侣人数、自慰、平均满意度、平均时长、总时长、防护措施、高潮、高潮（伴侣）、平均高潮次数、平均高潮次数（伴侣）+ 「各伴侣的活动」排行 + 「星期活动分布」柱图 |
+| 总览 | **11 张 StatCard**（2 列网格）：活动、伴侣人数、一个人、平均满意度、平均时长、总时长、防护措施、高潮、高潮（伴侣）、平均高潮次数、平均高潮次数（伴侣）+ 「和谁的活动」排行 + 「星期活动分布」柱图 |
 | 性爱类型 / 地点 / 姿势 / 情趣用品 | 头部「{N}条记录中，有{M}条填了这项」+ 免责说明 + 排行条（名称 / 次数 / 百分比） |
 | 主动方 | 环形图（我/伴侣/双方）+ 图例（次数 + 百分比） |
 | 活动 / 高潮 / 时长 | 月度柱状图，顶部「总计：{N}」，Y 轴 5 档虚线网格 |
@@ -443,11 +443,13 @@ TabRow（可滚动，9 项）：总览 / 性爱类型 / 地点 / 姿势 / 情趣
 
 ### 6.1 总览 11 张卡
 
+> 「和谁」范围三选一：全部（含一个人）/ 一个人（`is_solo=1`）/ 某个伴侣。所有统计查询共用同一套 `from` / `to` / `partnerId` / `soloOnly` 条件，筛选范围与卡片、排行始终同口径。
+
 | 卡片 | 公式 | 分母 |
 |---|---|---|
 | 活动 | `COUNT(record)` | — |
 | 伴侣人数 | `COUNT(DISTINCT partner_id)`（排除已归档/已删） | — |
-| 自慰 | `COUNT(record WHERE is_solo=1)` | 全部记录（百分比用） |
+| 一个人 | `COUNT(record WHERE is_solo=1)` | 全部记录（百分比用） |
 | 平均满意度 | `AVG(satisfaction)` | `satisfaction IS NOT NULL` |
 | 平均时长 | `AVG(duration_minutes)` | `duration_minutes IS NOT NULL` |
 | 总时长 | `SUM(duration_minutes)` | — |
@@ -493,7 +495,7 @@ Fixture = 17 条固定记录，断言：
 
 | 断言项 | 期望 |
 |---|---|
-| 活动 / 伴侣人数 / 自慰 | 17 / 4 / 10 |
+| 活动 / 伴侣人数 / 一个人 | 17 / 4 / 10 |
 | 平均满意度 / 平均时长 / 总时长 | 4.3 / 15 / 215 |
 | 防护措施 | 100% |
 | 高潮 / 高潮（伴侣） | 20 / 10 |

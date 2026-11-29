@@ -9,6 +9,7 @@ import com.mysecret.intimatetracker.data.sync.SyncTrigger
 import com.mysecret.intimatetracker.domain.model.Gender
 import com.mysecret.intimatetracker.domain.model.RelationshipType
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import java.util.UUID
 import javax.inject.Inject
@@ -33,6 +34,18 @@ class PartnerRepository @Inject constructor(
 
     /** 含软删与归档：仅「编辑记录」用来展示历史选项。 */
     fun observeAllHistory(): Flow<List<PartnerEntity>> = dao.observeAllHistory()
+
+    /**
+     * 筛选面板用：含已删除 / 已归档，活着的排前面。
+     *
+     * 软删与归档的伴侣必须留在筛选里，否则他们名下的记录在筛选开启时永远看不到；
+     * 彻底删除（物理删行）的伴侣自然从列表消失，ViewModel 会把对应筛选 id 一并剔除。
+     */
+    fun observeFilterable(): Flow<List<PartnerEntity>> = dao.observeAllHistory().map { list ->
+        list.sortedWith(
+            compareBy({ it.deletedAt != null }, { it.isArchived }, { it.sortOrder }, { it.name }),
+        )
+    }
 
     /** 已软删，管理页「已删除」区用来恢复。 */
     fun observeDeleted(): Flow<List<PartnerEntity>> = dao.observeDeleted()

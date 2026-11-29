@@ -15,7 +15,7 @@ import com.mysecret.intimatetracker.data.repo.SettingsRepository
 import com.mysecret.intimatetracker.data.repo.RhythmStats
 import com.mysecret.intimatetracker.domain.RecordIcons
 import com.mysecret.intimatetracker.domain.RhythmSettings
-import com.mysecret.intimatetracker.domain.withoutDeletedMarker
+import com.mysecret.intimatetracker.domain.matchesWho
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +31,12 @@ import java.time.YearMonth
 import java.time.ZoneId
 import javax.inject.Inject
 
-/** 日历筛选：伴侣（可多选）+ 只有自慰 + 无伴侣，组内 OR。 */
+/**
+ * 日历筛选：和谁（「一个人」+ 伴侣，可多选），组内 OR。
+ *
+ * 「一个人」只看有没有伴侣关联（[matchesWho]），不看类型名——没选伴侣就是一个人，
+ * 一个人就是自慰，即使类型里什么都没选。
+ */
 data class CalendarFilter(
     val partnerIds: Set<String> = emptySet(),
     val onlySolo: Boolean = false,
@@ -39,16 +44,16 @@ data class CalendarFilter(
     val activeCount: Int get() = partnerIds.size + (if (onlySolo) 1 else 0)
     val isActive: Boolean get() = activeCount > 0
 
-    fun matches(entry: CalendarEntry): Boolean {
-        if (!isActive) return true
-        if (partnerIds.isNotEmpty() && entry.partnerIdList.any { it in partnerIds }) return true
-        return onlySolo && entry.typeList.any { it.withoutDeletedMarker() == "自慰" }
-    }
+    fun matches(entry: CalendarEntry): Boolean =
+        matchesWho(partnerIds, onlySolo, entry.partnerIdList)
 }
 
 data class DayStyle(
     val icons: List<String>,
-    val partnerId: String?,
+    /** 当天有命中的「一个人」记录。 */
+    val solo: Boolean,
+    /** 当天命中的伴侣 id（去重），用于按筛选面板顺序取环色。 */
+    val partnerIds: List<String>,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -77,7 +82,7 @@ class CalendarViewModel @Inject constructor(
     var filter by mutableStateOf(CalendarFilter())
         private set
 
-    val partners: StateFlow<List<PartnerEntity>> = partnerRepository.observeActive()
+    val partners: StateFlow<List<PartnerEntity>> = partnerRepository.observeFilterable()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val monthFlow = MutableStateFlow(YearMonth.from(today))
@@ -96,24 +101,35 @@ class CalendarViewModel @Inject constructor(
             .mapValues { (_, list) ->
                 DayStyle(
                     icons = RecordIcons.forDay(list.map { it.icons }),
-                    partnerId = list.firstNotNullOfOrNull { it.partnerIdList.firstOrNull() },
+                    solo = list.any { it.partnerIdList.isEmpty() },
+                    partnerIds = list.flatMap { it.partnerIdList }.distinct(),
                 )
             }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    val dayRecords: StateFlow<List<RecordListRow>> = dayFlow
-        .flatMapLatest { date ->
+    /** 选中日的记录列表跟随筛选：开启筛选时只显示命中的记录。 */
+    val dayRecords: StateFlow<List<RecordListRow>> = combine(
+        dayFlow.flatMapLatest { date ->
             val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
             records.observeBetween(start, start + DAY_MILLIS - 1)
+        },
+        filterFlow,
+    ) { rows, activeFilter ->
+        if (!activeFilter.isActive) {
+            rows
+        } else {
+            rows.filter {
+                matchesWho(activeFilter.partnerIds, activeFilter.onlySolo, it.partnerIdList)
+            }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
-        // 伴侣被删/归档后从筛选里剔除，避免出现「看不见但仍在生效」的筛选条件
+        // 彻底删除（物理删行）的伴侣从筛选里剔除；软删 / 归档保留，否则他们名下的记录筛不到
         viewModelScope.launch {
             partners.collect { list ->
-                val activeIds = list.mapTo(HashSet()) { it.id }
-                val kept = filter.partnerIds.filterTo(LinkedHashSet()) { it in activeIds }
+                val availableIds = list.mapTo(HashSet()) { it.id }
+                val kept = filter.partnerIds.filterTo(LinkedHashSet()) { it in availableIds }
                 if (kept.size != filter.partnerIds.size) applyFilter(filter.copy(partnerIds = kept))
             }
         }

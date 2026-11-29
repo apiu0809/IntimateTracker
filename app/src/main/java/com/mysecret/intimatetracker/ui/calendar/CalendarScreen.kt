@@ -93,6 +93,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mysecret.intimatetracker.R
+import com.mysecret.intimatetracker.data.db.PartnerEntity
 import com.mysecret.intimatetracker.data.db.RecordListRow
 import com.mysecret.intimatetracker.data.repo.RhythmBand
 import com.mysecret.intimatetracker.data.repo.RhythmCalculator
@@ -102,6 +103,7 @@ import com.mysecret.intimatetracker.ui.component.AppBottomSheet
 import com.mysecret.intimatetracker.ui.component.AppFab
 import com.mysecret.intimatetracker.ui.component.RecordRowItem
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
+import com.mysecret.intimatetracker.ui.component.filterLabel
 import com.mysecret.intimatetracker.ui.component.rememberAnimationsEnabled
 import com.mysecret.intimatetracker.ui.theme.PartnerColors
 import kotlinx.coroutines.launch
@@ -296,7 +298,8 @@ fun CalendarScreen(
                                 selected = viewModel.selectedDate,
                                 isToday = viewModel::isToday,
                                 onSelect = viewModel::select,
-                                filterActive = viewModel.filter.isActive,
+                                filter = viewModel.filter,
+                                partners = partners,
                                 modifier = Modifier.onSizeChanged { size ->
                                     // 用实测高度反推表头高度，字号缩放变化也能跟上
                                     val headerPx = size.height - rowsOf(month) * cellHeightPx
@@ -310,10 +313,10 @@ fun CalendarScreen(
                 }
                 item(key = "day-content") {
                     AnimatedContent(
-                        targetState = viewModel.selectedDate to dayRecords,
+                        targetState = Triple(viewModel.selectedDate, dayRecords, viewModel.filter.isActive),
                         transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(110)) },
                         label = "dayContent",
-                    ) { (date, records) ->
+                    ) { (date, records, filtered) ->
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -338,7 +341,9 @@ fun CalendarScreen(
                             }
                             if (records.isEmpty()) {
                                 Text(
-                                    text = stringResource(R.string.calendar_no_records),
+                                    text = stringResource(
+                                        if (filtered) R.string.calendar_no_matching_records else R.string.calendar_no_records,
+                                    ),
                                     style = MaterialTheme.typography.bodyMediumEmphasized,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
@@ -414,7 +419,7 @@ fun CalendarScreen(
 @Composable
 private fun FilterSheet(
     viewModel: CalendarViewModel,
-    partners: List<com.mysecret.intimatetracker.data.db.PartnerEntity>,
+    partners: List<PartnerEntity>,
     onDismiss: () -> Unit,
 ) {
     val filter = viewModel.filter
@@ -456,7 +461,7 @@ private fun FilterSheet(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         FilterDot(PartnerColors.forPartner(null, light))
                         Spacer(Modifier.size(6.dp))
-                        Text(stringResource(R.string.calendar_filter_only_solo))
+                        Text(stringResource(R.string.filter_solo))
                     }
                 },
             )
@@ -469,7 +474,7 @@ private fun FilterSheet(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             FilterDot(color)
                             Spacer(Modifier.size(6.dp))
-                            Text(partner.name)
+                            Text(partner.filterLabel())
                         }
                     },
                 )
@@ -768,7 +773,8 @@ private fun MonthGrid(
     selected: LocalDate,
     isToday: (LocalDate) -> Boolean,
     onSelect: (LocalDate) -> Unit,
-    filterActive: Boolean,
+    filter: CalendarFilter,
+    partners: List<PartnerEntity>,
     modifier: Modifier = Modifier,
 ) {
     val offset = month.atDay(1).dayOfWeek.value - 1
@@ -803,12 +809,8 @@ private fun MonthGrid(
                                 date = date,
                                 icons = style?.icons.orEmpty(),
                                 hasRecords = style != null,
-                                ringColor = if (filterActive && style != null) {
-                                    val light = PartnerColors.isLightTheme()
-                                    style.partnerId?.let { id -> PartnerColors.forPartner(id, light) }
-                                        ?: PartnerColors.forPartner(null, light)
-                                } else {
-                                    null
+                                ringColor = style?.let {
+                                    filter.ringColorFor(it, partners, PartnerColors.isLightTheme())
                                 },
                                 isSelected = date == selected,
                                 isToday = isToday(date),

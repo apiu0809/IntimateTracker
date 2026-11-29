@@ -77,27 +77,46 @@ class FilterPruneTest {
     }
 
     @Test
-    fun calendar_filter_drops_deleted_partner() {
+    fun calendar_filter_keeps_deleted_partner_selectable() {
         val vm = track(CalendarViewModel(recordRepository, settingsRepository, partnerRepository))
         vm.togglePartner("p1")
         assertEquals(setOf("p1"), vm.filter.partnerIds)
 
         runBlocking { partnerRepository.delete("p1") }
 
-        awaitUntil("日历筛选未清理") { vm.filter.partnerIds.isEmpty() }
-        assertTrue(vm.filter.partnerIds.isEmpty())
+        // 软删的伴侣仍要留在筛选面板（名字标「（已删除）」），否则它名下的记录在筛选开启时看不到
+        awaitUntil("删除的伴侣没有回到筛选列表") {
+            vm.partners.value.any { it.id == "p1" && it.deletedAt != null }
+        }
+        assertEquals("筛选不应被清掉", setOf("p1"), vm.filter.partnerIds)
     }
 
     @Test
-    fun history_filter_drops_archived_partner() {
+    fun history_filter_keeps_archived_partner_selectable() {
         val vm = track(HistoryViewModel(recordRepository, photoRepository, partnerRepository))
         vm.togglePartner("p1")
         assertEquals(setOf("p1"), vm.filter.partnerIds)
 
-        // 归档同样会让伴侣从「活跃列表」消失
         runBlocking { partnerRepository.setArchived("p1", true) }
 
-        awaitUntil("历史筛选未清理") { vm.filter.partnerIds.isEmpty() }
+        awaitUntil("归档的伴侣没有回到筛选列表") {
+            vm.partners.value.any { it.id == "p1" && it.isArchived }
+        }
+        assertEquals("筛选不应被清掉", setOf("p1"), vm.filter.partnerIds)
+    }
+
+    @Test
+    fun calendar_filter_drops_purged_partner() {
+        val vm = track(CalendarViewModel(recordRepository, settingsRepository, partnerRepository))
+        vm.togglePartner("p1")
+
+        runBlocking {
+            partnerRepository.delete("p1")
+            partnerRepository.purge("p1")
+        }
+
+        // 彻底删除后连行都没了，不能再留一个看不见的筛选条件
+        awaitUntil("彻底删除后筛选未清理") { vm.filter.partnerIds.isEmpty() }
         assertTrue(vm.filter.partnerIds.isEmpty())
     }
 

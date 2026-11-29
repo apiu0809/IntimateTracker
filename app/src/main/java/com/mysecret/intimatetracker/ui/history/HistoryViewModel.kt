@@ -10,7 +10,7 @@ import com.mysecret.intimatetracker.data.db.RecordListRow
 import com.mysecret.intimatetracker.data.repo.PartnerRepository
 import com.mysecret.intimatetracker.data.repo.PhotoRepository
 import com.mysecret.intimatetracker.data.repo.RecordRepository
-import com.mysecret.intimatetracker.domain.withoutDeletedMarker
+import com.mysecret.intimatetracker.domain.matchesWho
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,7 +33,7 @@ data class HistoryMonth(
     val days: List<HistoryDay>,
 )
 
-/** 历史筛选：日期范围 + 参与者。 */
+/** 历史筛选：日期范围 + 和谁（一个人 + 伴侣，组内 OR）。 */
 data class HistoryFilter(
     val start: LocalDate? = null,
     val end: LocalDate? = null,
@@ -41,8 +41,7 @@ data class HistoryFilter(
     val onlySolo: Boolean = false,
 ) {
     val activeCount: Int
-        get() = (if (start != null) 1 else 0) +
-            (if (end != null) 1 else 0) +
+        get() = (if (start != null || end != null) 1 else 0) +
             partnerIds.size +
             (if (onlySolo) 1 else 0)
 
@@ -51,12 +50,19 @@ data class HistoryFilter(
     fun matches(row: RecordListRow, date: LocalDate): Boolean {
         if (start != null && date.isBefore(start)) return false
         if (end != null && date.isAfter(end)) return false
-        val partners = row.partnerIdList
-        if (partnerIds.isNotEmpty() && partners.none { it in partnerIds }) return false
-        // 与日历筛选同一口径：类型里含「自慰」
-        if (onlySolo && row.typeList.none { it.withoutDeletedMarker() == "自慰" }) return false
-        return true
+        // 与日历同一口径：一个人 = 没有伴侣关联，组内 OR
+        return matchesWho(partnerIds, onlySolo, row.partnerIdList)
     }
+
+    /** 选开始日：晚于结束日时自动清掉结束日，保证区间始终有效。 */
+    fun withStart(date: LocalDate?): HistoryFilter =
+        if (date != null && end != null && date.isAfter(end)) copy(start = date, end = null)
+        else copy(start = date)
+
+    /** 选结束日：早于开始日时自动清掉开始日，与 [withStart] 对称。 */
+    fun withEnd(date: LocalDate?): HistoryFilter =
+        if (date != null && start != null && date.isBefore(start)) copy(end = date, start = null)
+        else copy(end = date)
 }
 
 @HiltViewModel
@@ -73,7 +79,7 @@ class HistoryViewModel @Inject constructor(
 
     private val filterFlow = MutableStateFlow(HistoryFilter())
 
-    val partners = partnerRepository.observeActive()
+    val partners = partnerRepository.observeFilterable()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val months = combine(
@@ -94,11 +100,11 @@ class HistoryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
-        // 与日历一致：伴侣被删/归档后自动从筛选里剔除
+        // 彻底删除的伴侣从筛选里剔除；软删 / 归档保留，否则他们名下的记录筛不到
         viewModelScope.launch {
             partners.collect { list ->
-                val activeIds = list.mapTo(HashSet()) { it.id }
-                val kept = filter.partnerIds.filterTo(LinkedHashSet()) { it in activeIds }
+                val availableIds = list.mapTo(HashSet()) { it.id }
+                val kept = filter.partnerIds.filterTo(LinkedHashSet()) { it in availableIds }
                 if (kept.size != filter.partnerIds.size) applyFilter(filter.copy(partnerIds = kept))
             }
         }
@@ -116,21 +122,14 @@ class HistoryViewModel @Inject constructor(
 
     fun togglePartner(id: String) {
         val next = if (id in filter.partnerIds) filter.partnerIds - id else filter.partnerIds + id
-        applyFilter(filter.copy(partnerIds = next, onlySolo = false))
+        applyFilter(filter.copy(partnerIds = next))
     }
 
-    fun toggleOnlySolo() {
-        applyFilter(filter.copy(onlySolo = !filter.onlySolo, partnerIds = emptySet()))
-    }
+    fun toggleOnlySolo() = applyFilter(filter.copy(onlySolo = !filter.onlySolo))
 
-    fun setStart(date: LocalDate?) {
-        val end = filter.end
-        val next = if (date != null && end != null && date.isAfter(end)) filter.copy(start = date, end = null)
-        else filter.copy(start = date)
-        applyFilter(next)
-    }
+    fun setStart(date: LocalDate?) = applyFilter(filter.withStart(date))
 
-    fun setEnd(date: LocalDate?) = applyFilter(filter.copy(end = date))
+    fun setEnd(date: LocalDate?) = applyFilter(filter.withEnd(date))
 
     private fun toDate(timestamp: Long): LocalDate =
         Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()

@@ -143,12 +143,12 @@ fun StatisticsScreen(viewModel: StatisticsViewModel = hiltViewModel()) {
             }
             FilterRow(
                 period = viewModel.period,
-                partnerId = viewModel.partnerId,
+                target = viewModel.target,
                 partners = partners,
                 onPeriod = { picked ->
                     if (picked == StatsPeriod.CUSTOM) showCustomRange = true else viewModel.selectPeriod(picked)
                 },
-                onPartner = viewModel::selectPartner,
+                onTarget = viewModel::selectTarget,
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -185,10 +185,10 @@ fun StatisticsScreen(viewModel: StatisticsViewModel = hiltViewModel()) {
 @Composable
 private fun FilterRow(
     period: StatsPeriod,
-    partnerId: String?,
+    target: StatsTarget,
     partners: List<PartnerEntity>,
     onPeriod: (StatsPeriod) -> Unit,
-    onPartner: (String?) -> Unit,
+    onTarget: (StatsTarget) -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -211,13 +211,24 @@ private fun FilterRow(
                 )
             }
         }
-        val partnerLabel = partners.firstOrNull { it.id == partnerId }?.name
-            ?: stringResource(R.string.stats_partner_all)
-        FilterChipBox(caption = "伴侣", label = partnerLabel, modifier = Modifier.weight(1f)) { dismiss ->
+        val whoLabel = when (val current = target) {
+            StatsTarget.All -> stringResource(R.string.stats_partner_all)
+            StatsTarget.Solo -> stringResource(R.string.filter_solo)
+            is StatsTarget.Partner -> partners.firstOrNull { it.id == current.id }?.name
+                ?: stringResource(R.string.stats_partner_all)
+        }
+        FilterChipBox(caption = "和谁", label = whoLabel, modifier = Modifier.weight(1f)) { dismiss ->
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.stats_partner_all)) },
                 onClick = {
-                    onPartner(null)
+                    onTarget(StatsTarget.All)
+                    dismiss()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.filter_solo)) },
+                onClick = {
+                    onTarget(StatsTarget.Solo)
                     dismiss()
                 },
             )
@@ -225,7 +236,7 @@ private fun FilterRow(
                 DropdownMenuItem(
                     text = { Text(partner.name) },
                     onClick = {
-                        onPartner(partner.id)
+                        onTarget(StatsTarget.Partner(partner.id))
                         dismiss()
                     },
                 )
@@ -400,13 +411,23 @@ private fun OverviewTab(snapshot: StatsSnapshot, previous: StatsSnapshot?) {
             }
         }
 
-        if (snapshot.partnerActivities.isNotEmpty()) {
+        // 「和谁」排行：伴侣 + 一个人。一个人按 is_solo 统计，没有伴侣记录时也要显示，
+        // 否则筛到「一个人」时这一块会整个消失。
+        if (snapshot.partnerActivities.isNotEmpty() || snapshot.solo > 0) {
             item { SectionTitle(stringResource(R.string.stats_partner_rank)) }
             items(snapshot.partnerActivities) { item ->
                 RankRow(item = item)
             }
-            item {
-                RankRow(item = NamedCount("自慰", snapshot.solo, snapshot.solo * 100.0 / snapshot.total))
+            if (snapshot.solo > 0) {
+                item {
+                    RankRow(
+                        item = NamedCount(
+                            name = stringResource(R.string.filter_solo),
+                            count = snapshot.solo,
+                            percent = snapshot.solo * 100.0 / snapshot.total,
+                        ),
+                    )
+                }
             }
         }
 

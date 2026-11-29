@@ -37,19 +37,29 @@ class CalendarFilterTest {
     }
 
     @Test
-    fun `only solo filter checks masturbation type`() {
+    fun `solo filter matches any record without a partner`() {
         val filter = CalendarFilter(onlySolo = true)
 
+        assertTrue("没选类型也是一个人", filter.matches(entry()))
+        assertTrue("类型是口交也是一个人", filter.matches(entry(types = listOf("口交"))))
         assertTrue(filter.matches(entry(types = listOf("自慰"))))
-        assertFalse(filter.matches(entry(types = listOf("口交"))))
     }
 
     @Test
-    fun `only solo filter ignores deleted marker`() {
+    fun `solo filter ignores the masturbation type when a partner is linked`() {
         val filter = CalendarFilter(onlySolo = true)
 
-        assertTrue("已删的「自慰」仍算自慰", filter.matches(entry(types = listOf("自慰（已删除）"))))
-        assertFalse(filter.matches(entry(types = listOf("口交（已删除）"))))
+        assertFalse(
+            "有伴侣就不是一个人，哪怕类型里勾了自慰",
+            filter.matches(entry(partner = "p1", types = listOf("自慰"))),
+        )
+    }
+
+    @Test
+    fun `solo filter is independent of deleted type names`() {
+        val filter = CalendarFilter(onlySolo = true)
+
+        assertTrue("类型被删/改名不影响一个人筛选", filter.matches(entry(types = listOf("自定义类型（已删除）"))))
     }
 
     @Test
@@ -58,7 +68,14 @@ class CalendarFilterTest {
 
         assertEquals(2, filter.activeCount)
         assertTrue(filter.matches(entry(partner = "p1")))
-        assertTrue(filter.matches(entry(types = listOf("自慰"))))
+        assertTrue(filter.matches(entry(types = listOf("口交"))))
         assertFalse(filter.matches(entry(partner = "p2", types = listOf("口交"))))
+        assertFalse("有伴侣、但不是选中的那位", filter.matches(entry(partner = "p2", types = listOf("自慰"))))
+    }
+
+    @Test
+    fun `entry knows whether it is solo from partner links only`() {
+        assertTrue(entry(types = listOf("自慰")).solo)
+        assertFalse(entry(partner = "p1").solo)
     }
 }

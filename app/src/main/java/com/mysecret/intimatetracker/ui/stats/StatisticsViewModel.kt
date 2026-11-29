@@ -31,9 +31,16 @@ enum class StatsPeriod(val label: String, val isCompare: Boolean) {
     ALL("全部时间", false),
 }
 
+/** 统计的「和谁」范围：全部 / 一个人 / 某个伴侣，三选一。 */
+sealed interface StatsTarget {
+    data object All : StatsTarget
+    data object Solo : StatsTarget
+    data class Partner(val id: String) : StatsTarget
+}
+
 data class StatsQuery(
     val period: StatsPeriod,
-    val partnerId: String?,
+    val target: StatsTarget,
     val start: Long? = null,
     val end: Long? = null,
 )
@@ -56,20 +63,20 @@ class StatisticsViewModel @Inject constructor(
     var period by mutableStateOf(StatsPeriod.ALL)
         private set
 
-    var partnerId by mutableStateOf<String?>(null)
+    var target by mutableStateOf<StatsTarget>(StatsTarget.All)
         private set
 
-    private val query = MutableStateFlow(StatsQuery(StatsPeriod.ALL, null))
+    private val query = MutableStateFlow(StatsQuery(StatsPeriod.ALL, StatsTarget.All))
 
     val partners: StateFlow<List<PartnerEntity>> = partnerRepository.observeActive()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
-        // 选中的伴侣被删/归档后自动回到「全部伴侣」，避免标签显示全部、实际仍在按单人过滤
+        // 选中的伴侣被删/归档后自动回到「全部」，避免标签显示全部、实际仍在按单人过滤
         viewModelScope.launch {
             partners.collect { list ->
-                val selected = partnerId ?: return@collect
-                if (list.none { it.id == selected }) selectPartner(null)
+                val selected = target as? StatsTarget.Partner ?: return@collect
+                if (list.none { it.id == selected.id }) selectTarget(StatsTarget.All)
             }
         }
     }
@@ -78,9 +85,9 @@ class StatisticsViewModel @Inject constructor(
         .flatMapLatest { q ->
             flow {
                 val (from, to) = range(q)
-                val current = stats.load(from, to, q.partnerId)
+                val current = load(q, from, to)
                 val previous = previousRange(q, from, to)
-                    ?.let { (pf, pt) -> stats.load(pf, pt, q.partnerId) }
+                    ?.let { (pf, pt) -> load(q, pf, pt) }
                 emit(StatsData(current, previous))
             }
         }
@@ -91,9 +98,9 @@ class StatisticsViewModel @Inject constructor(
         query.value = query.value.copy(period = value)
     }
 
-    fun selectPartner(id: String?) {
-        partnerId = id
-        query.value = query.value.copy(partnerId = id)
+    fun selectTarget(value: StatsTarget) {
+        target = value
+        query.value = query.value.copy(target = value)
     }
 
     fun setCustomRange(start: LocalDate, end: LocalDate) {
@@ -103,6 +110,11 @@ class StatisticsViewModel @Inject constructor(
             start = start.atStartOfDay(zone).toInstant().toEpochMilli(),
             end = end.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1,
         )
+    }
+
+    private suspend fun load(q: StatsQuery, from: Long, to: Long): StatsSnapshot {
+        val partnerId = (q.target as? StatsTarget.Partner)?.id
+        return stats.load(from, to, partnerId, soloOnly = q.target is StatsTarget.Solo)
     }
 
     private fun range(q: StatsQuery): Pair<Long, Long> {

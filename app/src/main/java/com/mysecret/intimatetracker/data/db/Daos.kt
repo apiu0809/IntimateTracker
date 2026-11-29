@@ -494,6 +494,9 @@ data class RecordListRow(
     val locationList: List<String> get() = locationNames?.split('|')?.filter { it.isNotBlank() } ?: emptyList()
     val positionList: List<String> get() = positionNames?.split('|')?.filter { it.isNotBlank() } ?: emptyList()
 
+    /** 一个人：没有任何伴侣关联。筛选与图标共用这一个判定，不看类型名。 */
+    val solo: Boolean get() = partnerIdList.isEmpty()
+
     val icons: List<String>
         get() = com.mysecret.intimatetracker.domain.RecordIcons.derive(
             customIcon = record.icon,
@@ -501,6 +504,7 @@ data class RecordListRow(
             hasToy = toyCount > 0,
             protection = record.protectionUsed,
             satisfaction = record.satisfaction,
+            solo = solo,
         )
 
     val emoji: String get() = icons.firstOrNull().orEmpty()
@@ -523,6 +527,9 @@ data class CalendarEntry(
 
     val partnerIdList: List<String> get() = partnerIds?.split('|')?.filter { it.isNotBlank() } ?: emptyList()
 
+    /** 一个人：没有任何伴侣关联。筛选与图标共用这一个判定，不看类型名。 */
+    val solo: Boolean get() = partnerIdList.isEmpty()
+
     val icons: List<String>
         get() = com.mysecret.intimatetracker.domain.RecordIcons.derive(
             customIcon = icon,
@@ -530,6 +537,7 @@ data class CalendarEntry(
             hasToy = toyCount > 0,
             protection = protection,
             satisfaction = satisfaction,
+            solo = solo,
         )
 }
 

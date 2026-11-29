@@ -19,6 +19,7 @@ import com.mysecret.intimatetracker.domain.model.Protection
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,7 +27,7 @@ import kotlin.math.roundToInt
 
 /**
  * 黄金用例：用 17 条固定记录构造数据，逐项断言统计口径。
- * 基准数值：活动17 / 伴侣4 / 自慰10 / 平均满意度4.3 / 平均时长15 / 总时长215 /
+ * 基准数值：活动17 / 伴侣4 / 一个人10 / 平均满意度4.3 / 平均时长15 / 总时长215 /
  * 防护100% / 高潮20 / 伴侣高潮10 / 平均1.2 / 伴侣平均1.4（本 fixture 为 7 条伴侣记录）。
  */
 @RunWith(AndroidJUnit4::class)
@@ -197,6 +198,20 @@ class StatsGoldenTest {
     }
 
     private fun snapshot() = runBlocking { stats.load(0L, Long.MAX_VALUE, null) }
+
+    private fun soloSnapshot() = runBlocking { stats.load(0L, Long.MAX_VALUE, null, soloOnly = true) }
+
+    @Test
+    fun solo_filter_keeps_only_records_without_partner() {
+        val s = soloSnapshot()
+
+        assertEquals(10, s.total)
+        assertEquals(10, s.solo)
+        assertEquals("一个人筛选下伴侣人数必须是 0", 0, s.partnerCount)
+        assertEquals(10, s.types.associateBy { it.name }.getValue("自慰").count)
+        assertTrue("一个人筛选下没有伴侣排行", s.partnerActivities.isEmpty())
+        assertEquals(0.0, s.protectionRate, 0.01)
+    }
 
     @Test
     fun overview_numbers_match_reference_screenshot() {

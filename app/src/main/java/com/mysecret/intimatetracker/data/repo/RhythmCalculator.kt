@@ -71,8 +71,7 @@ object RhythmCalculator {
         zone: ZoneId = ZoneId.systemDefault(),
     ): RhythmStats {
         val filtered = entries.filter { entry ->
-            (!settings.partnerOnly || entry.partnerIdList.isNotEmpty()) &&
-                (!settings.excludeSolo || entry.typeList.any { it != "自慰" })
+            !settings.partnerOnly || entry.partnerIdList.isNotEmpty()
         }
         if (filtered.isEmpty()) return RhythmStats(null, null, null, null)
 

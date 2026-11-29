@@ -3,9 +3,11 @@ package com.mysecret.intimatetracker.ui.component
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.mysecret.intimatetracker.R
+import com.mysecret.intimatetracker.data.db.PartnerEntity
 import com.mysecret.intimatetracker.domain.model.Gender
 import com.mysecret.intimatetracker.domain.model.Intensity
 import com.mysecret.intimatetracker.domain.model.RelationshipType
+import com.mysecret.intimatetracker.domain.withDeletedMarker
 
 @Composable
 fun Gender.label(): String = stringResource(
@@ -42,3 +44,15 @@ fun Intensity.label(): String = stringResource(
         Intensity.VERY_HIGH -> R.string.intensity_very_high
     },
 )
+
+/**
+ * 筛选面板里的伴侣名：已删除 / 已归档要标出来。
+ *
+ * 软删与归档的伴侣仍然保留 chip，否则他们名下的记录在筛选开启时就永远看不到；
+ * 这里只给筛选面板用，记录行与详情页的「（已删除）」标记另有各自的口径。
+ */
+fun PartnerEntity.filterLabel(): String = when {
+    deletedAt != null -> name.withDeletedMarker(true)
+    isArchived -> "$name（已归档）"
+    else -> name
+}

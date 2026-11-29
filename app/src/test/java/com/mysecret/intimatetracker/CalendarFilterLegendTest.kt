@@ -2,7 +2,9 @@ package com.mysecret.intimatetracker
 
 import com.mysecret.intimatetracker.data.db.PartnerEntity
 import com.mysecret.intimatetracker.ui.calendar.CalendarFilter
+import com.mysecret.intimatetracker.ui.calendar.DayStyle
 import com.mysecret.intimatetracker.ui.calendar.legendSwatches
+import com.mysecret.intimatetracker.ui.calendar.ringColorFor
 import com.mysecret.intimatetracker.ui.theme.PartnerColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -74,5 +76,43 @@ class CalendarFilterLegendTest {
         assertEquals(PartnerColors.soloLight, light[0].color)
         assertEquals(PartnerColors.forPartner("p1", true), light[1].color)
         assertNotEquals("浅色主题不能沿用深色色板", dark[1].color, light[1].color)
+    }
+
+    private fun day(solo: Boolean = false, ids: List<String> = emptyList()) =
+        DayStyle(icons = emptyList(), solo = solo, partnerIds = ids)
+
+    @Test
+    fun `ring takes the first selected option in legend order`() {
+        val filter = CalendarFilter(onlySolo = true, partnerIds = setOf("p1"))
+
+        assertEquals(
+            "一个人排在图例第一枚，同一天两者都命中时环也必须是灰的",
+            PartnerColors.forPartner(null, false),
+            filter.ringColorFor(day(solo = true, ids = listOf("p1")), partners, lightTheme = false),
+        )
+        assertEquals(
+            PartnerColors.forPartner("p1", false),
+            filter.ringColorFor(day(ids = listOf("p1")), partners, lightTheme = false),
+        )
+    }
+
+    @Test
+    fun `ring follows partner list order when several partners hit`() {
+        val filter = CalendarFilter(partnerIds = setOf("p1", "p3"))
+
+        // 选项顺序是 p1 → p2 → p3，p3 在筛选里先被选中也不能越过 p1
+        assertEquals(
+            PartnerColors.forPartner("p1", false),
+            filter.ringColorFor(day(ids = listOf("p3", "p1")), partners, lightTheme = false),
+        )
+    }
+
+    @Test
+    fun `ring is absent without an active filter or a hit`() {
+        assertNull(CalendarFilter().ringColorFor(day(ids = listOf("p1")), partners, lightTheme = false))
+        assertNull(
+            CalendarFilter(partnerIds = setOf("p2"))
+                .ringColorFor(day(ids = listOf("p1")), partners, lightTheme = false),
+        )
     }
 }
