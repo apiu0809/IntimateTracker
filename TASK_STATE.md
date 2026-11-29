@@ -1,16 +1,17 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照：2026-11-30 · **v1.14.0**（versionCode 66，DB v5）
+> 快照：2026-11-30 · **v1.15.0**（versionCode 67，DB v6）
 > 用途：接手/继续开发时的最短上下文。先读 [`README.md`](README.md) 与 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，本文件只记「现在在哪、怎么验、还有什么坑」。
 
 ## 1. 当前状态
 
 - 功能完整可发布：日历、记录（日期+时分）、历史、统计、伴侣、字典、备份/恢复、应用锁、主题、导出。
-- 最近三个版本：
-  - **v1.14.0**：主动方新增「自然发生」；内置 12 姿势、地点精简为 16；移除姿势强度（DB v5）。
+- 最近四个版本：
+  - **v1.15.0**：DB v6 清理遗留 schema（`template` / `sync_meta` / `is_hidden` / `partner_orgasm_count`）；相册支持同一套筛选；修复照片方向、删除清理、应用锁截屏保护等。
+  - **v1.14.0**：主动方新增「自然发生」；内置 12 姿势、地点精简为 16；移除姿势强度。
   - **v1.13.0**：筛选口径统一为「一个人 = 没有伴侣」；统计新增一个人范围；移除节奏卡「排除只有自慰」。
   - **v1.12.x**：记录时间精确到时分（日期+时间合并弹窗）；时分滚轮惯性/循环/3D。
-- v1.14 清理：删除已无 UI 入口的模板仓库与模板用例、28 个未引用字符串、废弃的自动同步分析稿/一次性发布脚本/图标候选与构建日志。当前 JVM 单测 121 项、仪器测试 90 项。
+- v1.14 清理：删除已无 UI 入口的模板仓库与模板用例、28 个未引用字符串、废弃的自动同步分析稿/一次性发布脚本/图标候选与构建日志。当前 JVM 单测 121 项、仪器测试 92 项。
 - 本轮修复：照片/头像按 EXIF 转正；删除记录时清理照片行与文件并触发备份，删除单张照片也触发备份；应用锁开关运行时同步 `FLAG_SECURE`；WebDAV 设置不再写入明文密码残留；统计小数固定 Locale；补充 `dataExtractionRules`。
 
 ## 2. 不要破坏的不变量
@@ -18,7 +19,7 @@
 1. 写既有行只用 `@Upsert` / `@Update`，**禁止 `INSERT OR REPLACE`**（会触发级联，丢照片/关联）。
 2. 关联表只对 `record` 级联，保留 `label` 名字快照；彻底删除父行不删关联。
 3. `record.is_solo` 表示没有伴侣；筛选/统计/图标统一用这一口径，不再按类型名判断。
-4. `is_hidden`、`template` 表、`sync_meta` 表是历史遗留，保留在 schema v5；删除必须做 v6 迁移并同步备份表清单。
+4. **schema v6 已无历史遗留**：`template` / `sync_meta` / `is_hidden` / `partner_orgasm_count` 已删除；不要再往 schema 里加“仅兼容旧版”的表或列。
 5. 备份是单设备、单向、整包替换；不要恢复 LWW/ETag/双向合并。
 6. 颜色只能来自 `SeedScheme` / 主题角色，不要新增手写色板。
 7. 仅简体中文；不新增 `values-*`。
@@ -49,7 +50,7 @@ $env:JAVA_HOME = "E:\Program Files\Android\Android Studio\jbr"   # JDK 21
 .\gradlew.bat assembleDebug --console=plain
 .\gradlew.bat lintDebug --console=plain
 
-# 仪器测试（90 项，需设备/模拟器）
+# 仪器测试（92 项，需设备/模拟器）
 .\gradlew.bat connectedDebugAndroidTest --console=plain
 
 # 模拟器（可选）
@@ -70,19 +71,20 @@ Start-Process "$sdk\emulator\emulator.exe" -ArgumentList "-avd","Pixel_10_Pro","
 | 真机 | 已装 release 签名包时，debug 测试包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`；别为跑测试卸载真机应用（会清数据） |
 | 模拟器 | 需要 `-PwithX86` 才产出 x86_64 包 |
 | 数据 | `pm clear` 会清掉 `SecureStore` 里的 WebDAV 密码；恢复后需重填密码 |
-| 迁移 | 只做正向 v1→v5；旧版本 App 打不开新 schema，发版说明需提示不要降级 |
+| 迁移 | 只做正向 v1→v6；旧版本 App 打不开新 schema，发版说明需提示不要降级 |
 | 备份 | 加密口令丢失 = 无法恢复；旧备份布局（`IntimateTracker/current.zip`、`history/*`）不再读取 |
 | 测试 | 生物识别成功路径无 instrumentation 覆盖，需真机手测 |
 | 发布 | `keystore/release.jks` + `keystore.properties` 必须单独备份；`releases/` 不入库 |
-| 遗留 | `template` / `sync_meta` / `is_hidden` 仅 schema 兼容；`evidence/` 为历史截图，不影响构建 |
+| 遗留 | `evidence/` 为历史截图，不影响构建 |
 
 ## 6. 待办 / 可选
 
 - [ ] 生物识别成功路径补一次真机验证记录（其余路径已有测试）。
-- [ ] 可选：开启 R8 + 体积优化（当前未混淆，release 约 17MB）。
+- [x] release 已开启 R8 + resource shrink（APK 16.5MB → 3.5MB），真机启动与数据导出验证通过。
 - [ ] 可选：补 x86_64 正式包（当前仅调试用）。
 - [ ] 可选：清理 `releases/` 中过旧的本地 APK（已发布到 GitHub，可按需删除）。
-- [ ] 若未来删 `template` / `sync_meta`：必须 DB v6 迁移 + 更新 `BackupManager` 表清单 + `MigrationTest`。
+- [x] DB v6 已删除 `template` / `sync_meta` / `is_hidden` / `partner_orgasm_count`，见 v5→v6 迁移与 `MigrationTest`。
+- [x] 真机覆盖安装 v1.15.0（v1.13 → v6）：版本号 67 启动正常，导出库 `PRAGMA user_version=6`，原有数据行保留。
 
 ## 7. 文档维护
 

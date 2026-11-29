@@ -254,7 +254,7 @@ class AddRecordViewModel @Inject constructor(
         }
     }
 
-    fun save(onDone: () -> Unit) {
+    fun save(onDone: (String?) -> Unit) {
         if (saving) return
         saving = true
         viewModelScope.launch {
@@ -280,12 +280,21 @@ class AddRecordViewModel @Inject constructor(
                         locationIds = current.locationIds.toList(),
                     ),
                 )
+                var photoWarning: String? = null
                 if (pendingUris.isNotEmpty()) {
-                    // 记录已经落库：照片导入失败不回滚记录，也不提示「保存失败」（避免误导成重复保存）
-                    runCatching { photos.import(savedId, pendingUris) }
+                    val attempted = pendingUris.size
+                    val imported = runCatching { photos.import(savedId, pendingUris) }.getOrNull()
+                    // 记录已经落库：照片导入失败不回滚记录，也不提示「保存失败」（避免误导成重复保存），
+                    // 但必须把「有几张没进来」告诉用户，否则照片会静默消失。
+                    photoWarning = when {
+                        imported == null -> "记录已保存，但有 $attempted 张照片导入失败"
+                        imported.size < attempted ->
+                            "记录已保存，但有 ${attempted - imported.size} 张照片导入失败（共 $attempted 张）"
+                        else -> null
+                    }
                     pendingUris = emptyList()
                 }
-                onDone()
+                onDone(photoWarning)
             } catch (e: Exception) {
                 saveError = e.message ?: e.javaClass.simpleName
             } finally {

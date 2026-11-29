@@ -58,6 +58,7 @@
     <string name="history_tab_album">相册</string>
     <string name="history_empty">还没有记录</string>
     <string name="album_empty">还没有照片</string>
+    <string name="album_empty_filtered">没有符合筛选的照片</string>
 
     <!-- 统计 -->
     <string name="stats_title">统计</string>

@@ -110,7 +110,18 @@ class HistoryViewModel @Inject constructor(
         }
     }
 
-    val photos = photoRepository.observeAlbum()
+    val photos = combine(
+        photoRepository.observeAlbum(),
+        months,
+    ) { album, filteredMonths ->
+        // 相册与活动列表共用同一份筛选结果：日期 + 一个人/伴侣。
+        val visibleRecordIds = filteredMonths
+            .asSequence()
+            .flatMap { it.days.asSequence() }
+            .flatMap { it.rows.asSequence() }
+            .mapTo(HashSet()) { it.record.id }
+        album.filter { it.photo.recordId in visibleRecordIds }
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun applyFilter(next: HistoryFilter) {

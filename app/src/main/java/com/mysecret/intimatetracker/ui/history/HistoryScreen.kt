@@ -161,11 +161,17 @@ fun HistoryScreen(
                         }
                     }
                 } else {
-                    AlbumGrid(photos, onClick = { index ->
-                        viewerPhotos = photos
-                        viewerIndex = index
-                        viewerOpen = true
-                    })
+                    AlbumGrid(
+                        photos = photos,
+                        emptyText = stringResource(
+                            if (viewModel.filter.isActive) R.string.album_empty_filtered else R.string.album_empty,
+                        ),
+                        onClick = { index ->
+                            viewerPhotos = photos
+                            viewerIndex = index
+                            viewerOpen = true
+                        },
+                    )
                 }
             }
         }
@@ -285,10 +291,14 @@ private fun HistoryCard(row: RecordListRow, onClick: () -> Unit, modifier: Modif
 }
 
 @Composable
-private fun AlbumGrid(photos: List<com.mysecret.intimatetracker.data.db.PhotoWithRecord>, onClick: (Int) -> Unit) {
+private fun AlbumGrid(
+    photos: List<com.mysecret.intimatetracker.data.db.PhotoWithRecord>,
+    emptyText: String,
+    onClick: (Int) -> Unit,
+) {
     if (photos.isEmpty()) {
         ExpressiveEmptyState(
-            text = stringResource(R.string.album_empty),
+            text = emptyText,
             icon = Icons.Outlined.Image,
         )
         return

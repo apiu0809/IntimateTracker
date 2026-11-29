@@ -36,9 +36,6 @@ data class SexTypeEntity(
     val emoji: String = "❤️",
     val notes: String? = null,
     @ColumnInfo(name = "is_builtin") val isBuiltin: Boolean = false,
-    // 「隐藏」功能已移除：is_hidden 列保留只为兼容已安装的 v3 库（删列要迁移，
-    // 且会让旧版本 App 打不开新版本同步包），不再参与任何界面 / 业务逻辑。
-    @ColumnInfo(name = "is_hidden") val isHidden: Boolean = false,
     @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
@@ -51,7 +48,6 @@ data class PositionEntity(
     val name: String,
     val notes: String? = null,
     @ColumnInfo(name = "is_builtin") val isBuiltin: Boolean = false,
-    @ColumnInfo(name = "is_hidden") val isHidden: Boolean = false,
     @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
@@ -64,7 +60,6 @@ data class ToyEntity(
     val name: String,
     val notes: String? = null,
     @ColumnInfo(name = "is_builtin") val isBuiltin: Boolean = false,
-    @ColumnInfo(name = "is_hidden") val isHidden: Boolean = false,
     @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
@@ -77,7 +72,6 @@ data class LocationEntity(
     val name: String,
     val notes: String? = null,
     @ColumnInfo(name = "is_builtin") val isBuiltin: Boolean = false,
-    @ColumnInfo(name = "is_hidden") val isHidden: Boolean = false,
     @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
@@ -124,7 +118,6 @@ data class RecordEntity(
 data class RecordPartnerCrossRef(
     @ColumnInfo(name = "record_id") val recordId: String,
     @ColumnInfo(name = "partner_id") val partnerId: String,
-    @ColumnInfo(name = "partner_orgasm_count") val partnerOrgasmCount: Int? = null,
     /**
      * 关联当时的伴侣名字快照（历史真相）。
      *
@@ -195,7 +188,7 @@ data class RecordLocationCrossRef(
 )
 
 // ---------------------------------------------------------------------------
-// 3.4 照片 / 模板 / 设置 / 同步
+// 3.4 照片 / 设置 / 墓碑
 // ---------------------------------------------------------------------------
 
 @Entity(
@@ -217,29 +210,10 @@ data class PhotoEntity(
     @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
 )
 
-@Entity(tableName = "template")
-data class TemplateEntity(
-    @PrimaryKey val id: String,
-    val name: String,
-    @ColumnInfo(name = "payload_json") val payloadJson: String,
-    @ColumnInfo(name = "created_at") val createdAt: Long,
-    @ColumnInfo(name = "updated_at") val updatedAt: Long,
-    @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
-)
-
 @Entity(tableName = "settings")
 data class SettingEntity(
     @PrimaryKey val key: String,
     val value: String,
-)
-
-@Entity(tableName = "sync_meta")
-data class SyncMetaEntity(
-    @PrimaryKey val id: Int = 1,
-    @ColumnInfo(name = "device_id") val deviceId: String,
-    @ColumnInfo(name = "remote_etag") val remoteEtag: String? = null,
-    @ColumnInfo(name = "last_sync_at") val lastSyncAt: Long? = null,
-    @ColumnInfo(name = "last_sync_result") val lastSyncResult: String? = null,
 )
 
 @Entity(tableName = "tombstone", primaryKeys = ["table_name", "row_id"])

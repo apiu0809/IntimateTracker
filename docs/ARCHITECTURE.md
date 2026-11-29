@@ -1,4 +1,4 @@
-# 当前实现规格（v1.14.0）
+# 当前实现规格（v1.15.0）
 
 > 本文件是**当前版本唯一的开发规格**，替代已退役的 `prd.md` / `prd-v1.1.md`。
 > 代码与测试是最终事实来源；本文只记录跨文件才能看出来的结构、口径与不变量。
@@ -37,10 +37,9 @@ com.mysecret.intimatetracker
 └── di             Hilt 模块
 ```
 
-## 3. 数据模型（Room v5，16 张表）
+## 3. 数据模型（Room v6，14 张表）
 
-11 张主表：`partner`、`sex_type`、`position`、`toy`、`location`、`record`、`photo`、
-`template`、`settings`、`sync_meta`、`tombstone`；
+9 张主表：`partner`、`sex_type`、`position`、`toy`、`location`、`record`、`photo`、`settings`、`tombstone`；
 5 张关联表：`record_{partner,sex_type,position,toy,location}_cross_ref`。
 
 关键不变量：
@@ -49,11 +48,11 @@ com.mysecret.intimatetracker
 2. **关联表只对 `record` 级联**，不再对伴侣/字典挂外键；每行带 `label` 名字快照。改名时同事务刷新快照。
 3. **禁止 `INSERT OR REPLACE` 写既有行**：SQLite 会先物理删行再插入，触发 `record` 级联，导致照片/关联丢失。统一用 Room `@Upsert` / `@Update`。
 4. `record.is_solo = 1` 表示没有任何伴侣关联；一个人 = 没有伴侣，不再按类型名判断。
-5. `is_hidden` 列、`template` 表、`sync_meta` 表是历史遗留：当前无业务入口，但**保留在 schema v5 中**；删除必须走 v6 迁移并同步调整备份表清单。
-6. 软删/彻底删除的项在统计与历史中保留，名字标「（已删除）」；统计分母不因删除缩水。
-7. `partner` 归档（`is_archived=1`）不等于删除：历史记录照常显示，筛选项保留并标「（已归档）」。
+5. 软删/彻底删除的项在统计与历史中保留，名字标「（已删除）」；统计分母不因删除缩水。
+6. `partner` 归档（`is_archived=1`）不等于删除：历史记录照常显示，筛选项保留并标「（已归档）」。
+7. v6 已删除无业务入口的 `template`、`sync_meta`、`is_hidden` 与 `partner_orgasm_count`；不再保留“仅为兼容旧版”的 schema。
 
-数据库版本与迁移：`AppDatabase.version = 5`，`Migrations.ALL` 覆盖 v1→v5，schema JSON 在 `app/schemas/`。
+数据库版本与迁移：`AppDatabase.version = 6`，`Migrations.ALL` 覆盖 v1→v6，schema JSON 在 `app/schemas/`。
 迁移规则见 [`DB_MIGRATION.md`](DB_MIGRATION.md)。
 
 ### 种子数据（首启与升级补齐）
@@ -89,7 +88,7 @@ com.mysecret.intimatetracker
 ### 4.3 历史
 
 - 左滑「活动 / 相册」：活动按月 → 日分组；相册 3 列网格 + 大图预览/删除。
-- 筛选：开始/结束日期 + 谁（一个人/多选伴侣）；筛选按钮带已选数量角标；起止冲突自动清另一端。
+- 筛选：开始/结束日期 + 谁（一个人/多选伴侣）；筛选按钮带已选数量角标；起止冲突自动清另一端；活动与相册共用同一筛选结果。
 
 ## 5. 统计
 
@@ -122,7 +121,7 @@ com.mysecret.intimatetracker
   IntimateTracker/media/yyyy-MM/<uuid>.jpg   # 照片按文件增量，只增不改
   ```
 
-- 状态包：`manifest.properties` + `tracker.db`（`VACUUM INTO` 一致快照，去墓碑/`sync_meta`/`settings`）+ `settings.properties`（白名单）+ `avatars/`。
+- 状态包：`manifest.properties` + `tracker.db`（`VACUUM INTO` 一致快照，去墓碑/`settings`）+ `settings.properties`（白名单）+ `avatars/`。
 - 恢复：校验哈希 → 本地 pre-restore 快照（保留 3 份）→ `ATTACH` + 单事务整表替换 → 写回白名单设置 → 补齐媒体。
 - 加密（可选）：AES-256-GCM，PBKDF2-HMAC-SHA256 120k；口令只存本机 `SecureStore`，不进包。
 - 自动备份：打开 App（15 分钟节流）/ 修改后防抖 2 分钟 / 周期（15 分钟–每天，默认 60 分钟）；可限制仅 Wi-Fi / 仅充电；只在已启用且填了地址时运行。

@@ -13,9 +13,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 数据库迁移回归：v1 → v2 → v3 / v4 / v5。
+ * 数据库迁移回归：v1 → … → v6。
  *
- * 校验点是「旧库能升上来」+「新列存在且默认值合理」，不重复测业务逻辑。
+ * 校验点是「旧库能升上来」+「新列/表存在且旧数据保留」，不重复测业务逻辑。
  * schema 由 KSP 导出到 `app/schemas`，测试通过 `androidTest` assets 读取。
  */
 @RunWith(AndroidJUnit4::class)
@@ -165,6 +165,126 @@ class MigrationTest {
         }
         db.query("SELECT * FROM position WHERE 1 = 0").use { cursor ->
             assertTrue("v5 的 position 不应再有 intensity 列", cursor.columnNames.none { it == "intensity" })
+        }
+    }
+
+    /**
+     * v6：删掉遗留表/列，但字典、关联与名字快照必须原样保留。
+     */
+    @Test
+    fun migrate_5_to_6_drops_legacy_schema_and_keeps_rows() {
+        helper.createDatabase(TEST_DB, 5).use { db ->
+            db.execSQL(
+                "INSERT INTO sex_type (id, name, emoji, notes, is_builtin, is_hidden, sort_order, created_at, updated_at) " +
+                    "VALUES ('st_old', '旧类型', '❤️', '备注', 1, 0, 1, 1000, 1000)",
+            )
+            db.execSQL(
+                "INSERT INTO position (id, name, notes, is_builtin, is_hidden, sort_order, created_at, updated_at) " +
+                    "VALUES ('pos_old', '旧姿势', '旧备注', 1, 0, 2, 1000, 1000)",
+            )
+            db.execSQL(
+                "INSERT INTO toy (id, name, notes, is_builtin, is_hidden, sort_order, created_at, updated_at) " +
+                    "VALUES ('toy_old', '旧玩具', NULL, 1, 0, 3, 1000, 1000)",
+            )
+            db.execSQL(
+                "INSERT INTO location (id, name, notes, is_builtin, is_hidden, sort_order, created_at, updated_at) " +
+                    "VALUES ('loc_old', '旧地点', NULL, 1, 0, 4, 1000, 1000)",
+            )
+            db.execSQL(
+                "INSERT INTO partner (id, name, gender, relationship_type, is_archived, sort_order, created_at, updated_at) " +
+                    "VALUES ('p_old', '旧伴侣', 'FEMALE', 'LOVER', 0, 1, 1000, 1000)",
+            )
+            db.execSQL(
+                "INSERT INTO record (id, timestamp, my_orgasm_count, partner_orgasm_count, is_solo, created_at, updated_at) " +
+                    "VALUES ('r_old', 1000, 0, 0, 0, 1000, 1000)",
+            )
+            db.execSQL(
+                "INSERT INTO record_partner_cross_ref (record_id, partner_id, partner_orgasm_count, label) " +
+                    "VALUES ('r_old', 'p_old', 2, '旧伴侣')",
+            )
+            db.execSQL("INSERT INTO template (id, name, payload_json, created_at, updated_at) VALUES ('t1', '模板', '{}', 1, 1)")
+            db.execSQL(
+                "INSERT INTO sync_meta (id, device_id, remote_etag, last_sync_at, last_sync_result) " +
+                    "VALUES (1, 'device', 'etag', 1, 'ok')",
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 6, true, Migrations.MIGRATION_5_6)
+
+        db.query("SELECT name, emoji, notes, sort_order FROM sex_type WHERE id = 'st_old'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("旧类型", cursor.getString(0))
+            assertEquals("❤️", cursor.getString(1))
+            assertEquals("备注", cursor.getString(2))
+            assertEquals(1, cursor.getInt(3))
+        }
+        db.query("SELECT name, notes FROM position WHERE id = 'pos_old'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("旧姿势", cursor.getString(0))
+            assertEquals("旧备注", cursor.getString(1))
+        }
+        db.query("SELECT label FROM record_partner_cross_ref WHERE partner_id = 'p_old'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("旧伴侣", cursor.getString(0))
+        }
+        db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('template', 'sync_meta')").use { cursor ->
+            assertEquals("遗留表应已删除", 0, cursor.count)
+        }
+        db.query("PRAGMA table_info(sex_type)").use { cursor ->
+            val columns = buildList {
+                while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name")))
+            }
+            assertTrue("sex_type 不应再有 is_hidden", "is_hidden" !in columns)
+        }
+        db.query("PRAGMA table_info(record_partner_cross_ref)").use { cursor ->
+            val columns = buildList {
+                while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name")))
+            }
+            assertTrue("关联表不应再有 partner_orgasm_count", "partner_orgasm_count" !in columns)
+        }
+    }
+
+    /**
+     * 真机从 v4（v1.13 的数据）升级时实际走 v4→v5→v6：
+     * 姿势强度、is_hidden 和遗留表都要消失，业务行与备注保留。
+     */
+    @Test
+    fun migrate_4_to_6_runs_v5_and_v6() {
+        helper.createDatabase(TEST_DB, 4).use { db ->
+            db.execSQL(
+                "INSERT INTO position (id, name, intensity, notes, is_builtin, is_hidden, sort_order, created_at, updated_at) " +
+                    "VALUES ('pos_old', '旧姿势', 'HIGH', '旧备注', 1, 0, 3, 1000, 1000)",
+            )
+            db.execSQL(
+                "INSERT INTO sex_type (id, name, emoji, is_builtin, is_hidden, sort_order, created_at, updated_at) " +
+                    "VALUES ('st_old', '旧类型', '❤️', 1, 0, 1, 1000, 1000)",
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(
+            TEST_DB,
+            6,
+            true,
+            Migrations.MIGRATION_4_5,
+            Migrations.MIGRATION_5_6,
+        )
+
+        db.query("SELECT name, notes, sort_order FROM position WHERE id = 'pos_old'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("旧姿势", cursor.getString(0))
+            assertEquals("旧备注", cursor.getString(1))
+            assertEquals(3, cursor.getInt(2))
+        }
+        db.query("SELECT name FROM sex_type WHERE id = 'st_old'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("旧类型", cursor.getString(0))
+        }
+        db.query("PRAGMA table_info(position)").use { cursor ->
+            val columns = buildList {
+                while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name")))
+            }
+            assertTrue("position 不应再有 intensity", "intensity" !in columns)
+            assertTrue("position 不应再有 is_hidden", "is_hidden" !in columns)
         }
     }
 

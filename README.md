@@ -6,7 +6,7 @@
 
 ## 当前版本
 
-**v1.14.0**（versionCode 66，数据库 v5，2026-11-30）。
+**v1.15.0**（versionCode 67，数据库 v6，2026-11-30）。
 
 文档按用途拆开，日常开发只需要前 3 行：
 
@@ -27,7 +27,7 @@
 - **日历**：月历左右滑动翻月；筛选「一个人 + 伴侣」（组内 OR，图例与选项同色）；日期按记录图标高亮（最多 2 个），点击查看当日记录
 - **节奏卡**：距上次天数 / 上次记录 / 通常间隔 / 最长间隔，进度环按长间隔阈值着色；点开看星期分布；7 项自定义（配色、中性上限、长间隔、周单位、只算与伴侣、统计范围、显示最长间隔）
 - **记录**：14 字段表单；日期 + 时分在同一个弹窗选择（自绘月历 + 滚轮，含农历/节气/节日）；照片多选压缩；自定义图标；简化输入底部面板（至少保留 2 项）；只读详情 + 修改 / 删除
-- **历史**：按月/日分组的活动列表 + 相册网格（左右滑动切换）；日期范围 + 「一个人/伴侣」筛选，按钮带已选数量角标
+- **历史**：按月/日分组的活动列表 + 相册网格（左右滑动切换）；日期范围 + 「一个人/伴侣」筛选同时作用于活动和相册，按钮带已选数量角标
 - **统计**：9 页签；期间 6 种（最近 7 天 / 最近 30 天 / 逐月比较 / 逐年比较 / 自订比较 / 全部时间）；范围三态（全部 / 一个人 / 某个伴侣）；11 张总览卡、排行、月度柱图、星期分布
 - **伴侣**：9 种关系类型、性别、备注、头像；归档；软删与恢复；彻底删除只删伴侣本身，历史关联与名字快照保留（标「（已删除）」）
 - **字典**：类型 / 地点 / 姿势 / 情趣用品；平铺卡片 + 行尾手柄拖拽排序；四类都可新增、编辑、软删、恢复、彻底删除；重名检查含已删除项；**没有**「显示/隐藏」与「姿势强度」
@@ -64,8 +64,8 @@
 ```powershell
 $env:JAVA_HOME = "E:\Program Files\Android\Android Studio\jbr"   # JDK 21
 .\gradlew.bat assembleDebug
-.\gradlew.bat testDebugUnitTest          # JVM 单测（v1.14.0 清理后：121 项）
-.\gradlew.bat connectedDebugAndroidTest  # 仪器测试（需模拟器/真机；v1.14.0 修复后：90 项）
+.\gradlew.bat testDebugUnitTest          # JVM 单测（v1.15.0：121 项）
+.\gradlew.bat connectedDebugAndroidTest  # 仪器测试（需模拟器/真机；v1.15.0：92 项）
 .\gradlew.bat assembleRelease            # 签名包，见下
 ```
 
@@ -87,7 +87,7 @@ keyPassword=******
 ## 发布 Release
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version v1.14.0
+powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version v1.15.0
 ```
 
 脚本会从 `CHANGELOG.md` 提取对应小节生成 notes，创建或更新 Release，并上传 `releases/IntimateTracker-vX.Y.Z-arm64-v8a.apk`。加 `-Draft` 建草稿，加 `-SkipAsset` 只改说明。
@@ -111,12 +111,12 @@ powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version v1.1
 
 ## 数据
 
-16 张表（Room v5，迁移见 `Migrations.kt`，schema 导出至 `app/schemas/`）：伴侣、类型、姿势、情趣用品、地点、记录、照片、模板、设置、同步元数据、墓碑 + 5 张关联表。
+**14 张表**（Room v6，迁移见 `Migrations.kt`，schema 导出至 `app/schemas/`）：伴侣、类型、姿势、情趣用品、地点、记录、照片、设置、墓碑 + 5 张关联表。
 
 - 照片行含 `updated_at` 并参与备份；业务数据软删除，5 张关联表只对 `record` 级联
 - 关联行带 `label` 名字快照，伴侣 / 字典项被彻底删除后历史关联与名字仍保留
 - 内置字典：10 个类型、16 个地点、12 个姿势；关系类型、性别、主动方、防护均为枚举
-- `template`（v1.5.0 起无 UI 入口）与 `sync_meta`（v1.11 起不再读写）是保留表，删除需 DB v6 迁移
+- v6 已删除无业务入口的 `template`、`sync_meta`、`is_hidden` 与 `partner_orgasm_count`，不再保留旧版兼容包袱
 
 ## 版本与提交约定
 
@@ -136,7 +136,7 @@ powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version v1.1
 
 ## 已知限制
 
-- 仅提供 `arm64-v8a`（调试可用 `-PwithX86` 额外出 x86_64 包）；未开启 R8 混淆
+- 仅提供 `arm64-v8a`（调试可用 `-PwithX86` 额外出 x86_64 包）；release 已开启 R8 + resource shrink（APK 约 3.5MB）
 - 升级迁移只保留正向路径（v1 → v5，见 `Migrations.kt`），不支持降级；旧备份布局不再读取
 - 备份是单设备语义，不做多设备合并/冲突解决
 - 导出到系统下载目录要求 Android 10+

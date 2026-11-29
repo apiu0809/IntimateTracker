@@ -5,6 +5,29 @@
 > 本文件同时是应用内「更新日志」的数据源（构建时复制进 APK assets），也是 Release notes 的唯一来源。
 > 只追加、不改写已发布的历史；日常开发无需通读，发版时新增本节即可。重大版本摘要见 [`docs/HISTORY.md`](docs/HISTORY.md)。
 
+## [1.15.0] - 2026-11-30
+
+### 变更
+
+- **数据库 v6：清理遗留 schema**：删除无 UI 入口的 `template` 表、v1.11 后不再读写的 `sync_meta` 表、四类字典的 `is_hidden` 列，以及关联表里从未读写的 `partner_orgasm_count`；业务行、排序、备注与 `label` 名字快照全部保留
+- **历史相册支持与活动列表相同的筛选**：日期范围 +「一个人 / 伴侣」现在同时作用于相册，筛选为空时显示「没有符合筛选的照片」
+- 照片与头像导入按 EXIF 方向转正，竖拍照片不再横躺
+- 删除记录时一并清理照片行与磁盘文件；删除单张照片与删除记录都会触发自动备份
+- 应用锁开启 / 关闭时运行时同步 `FLAG_SECURE`，不再需要重启 Activity
+- 删除旧版本遗留在 `settings` 表里的明文 WebDAV 密码写入逻辑，并在进入设置页时清理残留
+- 统计小数固定使用 `Locale.US`，避免系统区域设置改变小数点
+- 补充 Android 12+ 的 `dataExtractionRules`，云备份与设备迁移均不携带数据
+- 迁移到非废弃的 `androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel`
+- 日历可翻月份与日期选择器对齐为 1900–2100
+- 照片导入失败不再静默：记录保存后若照片未能全部导入，会用 Toast 提示失败数量
+- release 构建开启 R8 + resource shrink，APK 从 16.5MB 降到 3.5MB；真机启动、Room 打开与数据导出验证通过
+
+### 验证
+
+- JVM 单测 **121 项全绿**；仪器测试 **92 项全绿**（Pixel_10_Pro / Android 17），新增 v5→v6 与 v4→v6 迁移用例
+- `assembleDebug` / `assembleDebugAndroidTest` / `lintDebug` / `assembleRelease` 通过；lint 0 error
+- 真机 24129PN74C 从 v1.13.0（DB v4）覆盖安装 v1.15.0（R8 包），验证 v4→v5→v6 迁移与旧数据保留（导出库 `PRAGMA user_version=6`，原有记录与伴侣行仍在）
+
 ## [1.14.0] - 2026-11-30
 
 ### 新增

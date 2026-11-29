@@ -860,9 +860,7 @@ class BackupManager @Inject constructor(
             "position",
             "toy",
             "location",
-            "template",
             "tombstone",
-            "sync_meta",
         )
 
         val INSERT_ORDER = listOf(
@@ -878,7 +876,6 @@ class BackupManager @Inject constructor(
             "record_toy_cross_ref",
             "record_location_cross_ref",
             "photo",
-            "template",
         )
     }
 }

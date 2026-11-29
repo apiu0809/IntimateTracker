@@ -12,9 +12,7 @@ import androidx.room.RoomDatabase
         LocationEntity::class,
         RecordEntity::class,
         PhotoEntity::class,
-        TemplateEntity::class,
         SettingEntity::class,
-        SyncMetaEntity::class,
         TombstoneEntity::class,
         RecordPartnerCrossRef::class,
         RecordSexTypeCrossRef::class,
@@ -22,7 +20,7 @@ import androidx.room.RoomDatabase
         RecordToyCrossRef::class,
         RecordLocationCrossRef::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {

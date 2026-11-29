@@ -116,8 +116,8 @@ class SnapshotBuilder @Inject constructor(
     }
 
     /**
-     * 快照里不保留：墓碑（恢复是整包替换，不需要逐行删除标记）、同步元数据
-     * （只属于这台设备）、settings 表（设置以白名单文件为准）。
+     * 快照里不保留：墓碑（恢复是整包替换，不需要逐行删除标记）与 settings 表
+     * （设置以白名单文件为准）。
      */
     private fun cleanSnapshot(file: File) {
         val database = SQLiteDatabase.openDatabase(
@@ -127,7 +127,6 @@ class SnapshotBuilder @Inject constructor(
         )
         try {
             database.execSQL("DELETE FROM tombstone")
-            database.execSQL("DELETE FROM sync_meta")
             database.execSQL("DELETE FROM settings")
             // 删除行只是进 freelist，页面里仍可能残留旧值；重建文件避免设置/同步状态被「挖」出来。
             database.execSQL("VACUUM")

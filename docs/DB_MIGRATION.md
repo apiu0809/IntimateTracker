@@ -4,15 +4,16 @@
 
 ## 现状
 
-- `AppDatabase` 当前 `version = 5`
-- 16 张表，schema JSON 已导出到 `app/schemas/`
+- `AppDatabase` 当前 `version = 6`
+- 14 张表，schema JSON 已导出到 `app/schemas/`
 - `DatabaseModule.provideDatabase` 已配置 `.addMigrations(*Migrations.ALL)`
 - 已完成迁移：
   - **v1 → v2**：`photo` 表新增 `updated_at INTEGER NOT NULL DEFAULT 0`，用 `COALESCE(deleted_at, created_at)` 回填；照片行参与 WebDAV 逐行同步
   - **v2 → v3**：`sex_type` / `location` 新增 `notes TEXT`（字典管理页的「备注」）
   - **v3 → v4**：5 张关联表新增 `label TEXT`（名字快照），并去掉指向 `partner` / 4 张字典表的外键（只保留 `record` 级联）；用父表 `name` 回填 `label`。动机见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §3「历史真相」：彻底删除词条不能 CASCADE 掉历史关联
   - **v4 → v5**：`position` 删除 `intensity`（姿势强度功能移除）。API 26 的 SQLite 不支持 `DROP COLUMN`，重建表并搬 `id / name / notes / is_builtin / is_hidden / sort_order / created_at / updated_at / deleted_at`；旧强度值直接丢弃（按产品要求不考虑旧版兼容）
-- 迁移已在真机（v1 数据）与模拟器上实际升级验证
+  - **v5 → v6**：删除 `template` / `sync_meta` 表；四类字典重建去掉 `is_hidden`；`record_partner_cross_ref` 重建去掉 `partner_orgasm_count`。业务行、排序、备注、`label` 快照全部保留
+- 迁移已在模拟器与 `MigrationTest` 上实际验证；真机 v1.13（v4）→ v1.15（v6）覆盖安装验证见 CHANGELOG
 
 ## 设计原则
 
@@ -24,20 +25,20 @@
 ## 落地步骤（下次改 schema 时照做）
 
 1. 改 Entity
-2. `AppDatabase.version = 6`（按当前版本递增）
+2. `AppDatabase.version = 7`（按当前版本递增）
 3. 在 `Migrations.kt` 增加：
 
 ```kotlin
-val MIGRATION_5_6 = object : Migration(5, 6) {
+val MIGRATION_6_7 = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE record ADD COLUMN mood TEXT")   // 示例：加可空列
     }
 }
-val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 ```
 
 4. 确认 `DatabaseModule` 仍使用 `.addMigrations(*Migrations.ALL)`（已有，勿删）
-5. 构建生成 `app/schemas/.../6.json`，提交入库
+5. 构建生成 `app/schemas/.../7.json`，提交入库
 6. 加测试：
 
 ```kotlin
@@ -55,9 +56,9 @@ val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MI
 
 7. 真机演练：装旧版 → 造数据 → 覆盖安装新版 → 校验数据与关键页面
 
-> 遗留表说明：`template`（v1.5.0 起无 UI 入口）与 `sync_meta`（v1.11 起不再读写）仍在 v5 schema 中。
-> 删除它们会改变表结构，必须按上面的流程做 v6 迁移，并同步更新 `BackupManager.DELETE_ORDER / INSERT_ORDER`
-> 与备份快照清理逻辑；不要只删 Entity。
+> v6 已删除 `template`、`sync_meta`、四类字典的 `is_hidden` 与关联表的 `partner_orgasm_count`；
+> 后续 schema 不再为旧版 App 保留兼容字段。备份恢复时 `BackupManager.DELETE_ORDER / INSERT_ORDER`
+> 只列出当前表，旧包里的多余表会被忽略。
 
 ## 各类变更的写法
 

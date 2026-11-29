@@ -113,5 +113,80 @@ object Migrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    /**
+     * v6：删除已无业务入口的历史 schema。
+     *
+     * - `template`（v1.5 起无 UI）与 `sync_meta`（v1.11 起不再读写）整表删除；
+     * - 四类字典删除 `is_hidden`（隐藏功能已移除）；
+     * - `record_partner_cross_ref` 删除从未读写的 `partner_orgasm_count`。
+     *
+     * 不再考虑旧版 App 兼容，但当前用户数据（行、关联、label 快照）必须原样保留。
+     * API 26 的 SQLite 不支持 DROP COLUMN，按 Room 推荐重建表。
+     */
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP TABLE IF EXISTS template")
+            db.execSQL("DROP TABLE IF EXISTS sync_meta")
+
+            rebuildDictionaryTable(
+                db,
+                table = "sex_type",
+                definition = "id TEXT NOT NULL, name TEXT NOT NULL, emoji TEXT NOT NULL, notes TEXT, " +
+                    "is_builtin INTEGER NOT NULL, sort_order INTEGER NOT NULL, " +
+                    "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER",
+            )
+            rebuildDictionaryTable(
+                db,
+                table = "position",
+                definition = "id TEXT NOT NULL, name TEXT NOT NULL, notes TEXT, " +
+                    "is_builtin INTEGER NOT NULL, sort_order INTEGER NOT NULL, " +
+                    "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER",
+            )
+            rebuildDictionaryTable(
+                db,
+                table = "toy",
+                definition = "id TEXT NOT NULL, name TEXT NOT NULL, notes TEXT, " +
+                    "is_builtin INTEGER NOT NULL, sort_order INTEGER NOT NULL, " +
+                    "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER",
+            )
+            rebuildDictionaryTable(
+                db,
+                table = "location",
+                definition = "id TEXT NOT NULL, name TEXT NOT NULL, notes TEXT, " +
+                    "is_builtin INTEGER NOT NULL, sort_order INTEGER NOT NULL, " +
+                    "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER",
+            )
+
+            val partnerRef = "record_partner_cross_ref"
+            val tmp = "${partnerRef}_v6"
+            db.execSQL(
+                "CREATE TABLE $tmp (" +
+                    "record_id TEXT NOT NULL, partner_id TEXT NOT NULL, label TEXT, " +
+                    "PRIMARY KEY(record_id, partner_id), " +
+                    "FOREIGN KEY(record_id) REFERENCES record(id) ON UPDATE NO ACTION ON DELETE CASCADE)",
+            )
+            db.execSQL("INSERT INTO $tmp (record_id, partner_id, label) SELECT record_id, partner_id, label FROM $partnerRef")
+            db.execSQL("DROP TABLE $partnerRef")
+            db.execSQL("ALTER TABLE $tmp RENAME TO $partnerRef")
+            db.execSQL("CREATE INDEX index_record_partner_cross_ref_record_id ON $partnerRef(record_id)")
+            db.execSQL("CREATE INDEX index_record_partner_cross_ref_partner_id ON $partnerRef(partner_id)")
+        }
+    }
+
+    /**
+     * 重建字典表：保留所有业务列与主键，去掉 `is_hidden`。
+     * 字典表没有索引，重建后不需要补索引。
+     */
+    private fun rebuildDictionaryTable(db: SupportSQLiteDatabase, table: String, definition: String) {
+        val columns = "id, name" +
+            (if (table == "sex_type") ", emoji" else "") +
+            ", notes, is_builtin, sort_order, created_at, updated_at, deleted_at"
+        val tmp = "${table}_v6"
+        db.execSQL("CREATE TABLE $tmp ($definition, PRIMARY KEY(id))")
+        db.execSQL("INSERT INTO $tmp ($columns) SELECT $columns FROM $table")
+        db.execSQL("DROP TABLE $table")
+        db.execSQL("ALTER TABLE $tmp RENAME TO $table")
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 }

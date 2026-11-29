@@ -1,5 +1,6 @@
 package com.mysecret.intimatetracker.ui.record
 
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -125,6 +126,7 @@ fun AddRecordScreen(
     val form = viewModel.form
     val visibility by viewModel.visibility.collectAsStateWithLifecycle()
     val show: (FormField) -> Boolean = { field -> visibility[field] ?: true }
+    val context = LocalContext.current
     var showSimplified by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var showPhotoLimit by remember { mutableStateOf(false) }
@@ -157,7 +159,12 @@ fun AddRecordScreen(
             }
             // 小胶囊保存按钮：保存中显示 LoadingIndicator，避免整页被遮罩打断
             FilledTonalButton(
-                onClick = { viewModel.save(onClose) },
+                onClick = {
+                    viewModel.save { warning ->
+                        warning?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+                        onClose()
+                    }
+                },
                 enabled = !viewModel.saving,
                 shape = CircleShape,
                 // 主操作要够醒目：tonal 容器在深色壁纸配色下会和页面糊在一起，改用实底主色。
