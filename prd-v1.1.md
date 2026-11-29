@@ -95,7 +95,7 @@ com.mysecret.intimatetracker
 ## 3. 数据模型 v1.1（完整 DDL）
 
 共 **16 张表**：11 张主表（`partner` / `sex_type` / `position` / `toy` / `location` / `record` / `photo` / `template` / `settings` / `sync_meta` / `tombstone`）
-+ 5 张关联表（记录 × 伴侣 / 类型 / 姿势 / 情趣用品 / 地点）。与 `app/schemas/4.json` 一致（v4 给 5 张关联表加 `label` 快照并去掉指向伴侣 / 字典的外键）。
++ 5 张关联表（记录 × 伴侣 / 类型 / 姿势 / 情趣用品 / 地点）。与 `app/schemas/5.json` 一致（v5 删除 `position.intensity`；v4 给 5 张关联表加 `label` 快照并去掉指向伴侣 / 字典的外键）。
 
 约定：`createdAt` / `updatedAt` / `deletedAt` 均为 **Long（epoch millis）**；`deletedAt != null` 表示墓碑（软删），**所有查询默认过滤 `deletedAt IS NULL`**。
 
@@ -135,7 +135,6 @@ CREATE TABLE sex_type (
 CREATE TABLE position (
   id TEXT PRIMARY KEY NOT NULL,
   name TEXT NOT NULL,
-  intensity TEXT NOT NULL DEFAULT 'MEDIUM',      -- VERY_LOW|LOW|MEDIUM|HIGH|VERY_HIGH
   notes TEXT,
   is_builtin INTEGER NOT NULL DEFAULT 0,
   is_hidden INTEGER NOT NULL DEFAULT 0,
@@ -173,7 +172,7 @@ CREATE TABLE record (
   icon TEXT,                               -- 新增：记录级 emoji（日历/历史用），NULL 时回落为类型 emoji
   duration_minutes INTEGER,                -- NULL = 未填（统计分母靠这个区分）
   satisfaction INTEGER,                    -- 1..5，NULL = 未填
-  initiator TEXT,                          -- ME | PARTNER | BOTH，NULL = 未填
+  initiator TEXT,                          -- ME | PARTNER | BOTH | NATURAL，NULL = 未填
   protection_used TEXT,                    -- YES | NO | UNKNOWN，NULL = 未填
   my_orgasm_count INTEGER NOT NULL DEFAULT 0,
   partner_orgasm_count INTEGER NOT NULL DEFAULT 0,
@@ -262,7 +261,7 @@ CREATE TABLE tombstone (
 | 交叉表只对 `record` 级联，删 record 后关联计数为 0 | `MigrationTest` + `DatabaseTest` |
 | 删伴侣 / 字典行后关联计数**不变**（v4 起，历史真相） | `HistoryTruthPurgeTest` |
 | 所有查询过滤 `deleted_at IS NULL` | DAO 单测逐条断言 |
-| 种子数据首启写入且 `is_builtin=1` | 首启单测断言 10/23/0（类型 10、地点 23、内置姿势 0） |
+| 种子数据首启写入且 `is_builtin=1` | 首启单测断言 10/16/12（类型 10、地点 16、内置姿势 12） |
 | `updated_at` 在任意写操作后更新 | Repository 单测 |
 
 ---
@@ -287,17 +286,20 @@ CREATE TABLE tombstone (
 > 相对本文件早期版本的两处调整（已实现）：删除「主动 / 被动」（与 `record.initiator` 语义重复，旧库由 `Seeder.cleanupLegacyBuiltins` 软删）；新增「乳交」。
 > `sex_type.emoji` 列保留，但内置类型不再写入 emoji —— 记录图标走记录级 `record.icon` + 表单内的 emoji 选择器。
 
-### 4.2 地点（23 项，`is_builtin=1`）
+### 4.2 地点（16 项，`is_builtin=1`）
 
-卧室、厨房、淋浴间、厕所、客厅、车库、后院、屋顶、按摩浴缸、泳池、海滩、家、饭店、酒吧、电影院、剧院、学校、博物馆、车上、飞机、火车、船上、公共场所
+卧室、客厅、沙发、厨房、浴室、厕所、阳台、书房、酒店、车上、办公室、电影院、酒吧、海滩、泳池、公共场所
 
-（"沙发""窗前"一类属用户自建项，不预置。）
+（淋浴间 / 车库 / 后院 / 屋顶 / 按摩浴缸 / 家 / 饭店 / 剧院 / 学校 / 博物馆 / 飞机 / 火车 / 船上已移除，旧内置项软删、历史记录保留快照；"窗前"一类仍属用户自建。）
 
-### 4.3 姿势（0 项：不内置，全部由用户自建）
+### 4.3 姿势（12 项，`is_builtin=1`）
 
-内置姿势已取消：`Seeder.cleanupLegacyBuiltins` 会对旧库执行 `softDeleteAllBuiltin`，新库不再写入。
-早期候选为「正面女上位 / 背身女上位 / 传教士 / 跪姿后入 / 趴着后入 / 站姿后入」，现仅作用户自建时的参考；
-`position.intensity` 枚举（VERY_LOW…VERY_HIGH）与显示文案不变。
+内置姿势（id `pos_101`…`pos_112`，只保留名称，**不再有强度**）：
+
+传教士、正面女上位、背身女上位、跪姿后入、侧卧后入、面对面侧卧、坐姿面对面、站立面对面、站立后入、双腿抬高、69式、推车式
+
+旧版内置姿势（`pos_001…`）由 `Seeder.cleanupLegacyBuiltins` 软删，不再复活；用户自建、同名、已删与墓碑项都不受种子影响。
+姿势强度已移除：`position.intensity` 由 DB v5 迁移删除（重建表，旧强度值丢弃）。
 
 ### 4.4 枚举映射（存 DB 值 ↔ 显示文案）
 
@@ -305,9 +307,8 @@ CREATE TABLE tombstone (
 |---|---|---|---|
 | gender | MALE / FEMALE / OTHER / UNKNOWN | 男 / 女 / 其他 / 未设置 | 未设置 |
 | relationship | CASUAL / SERIOUS / MARRIED / OTHER | 随性关系 / 认真交往 / 已婚 / 其他 | 其他 |
-| initiator | ME / PARTNER / BOTH | 我 / 伴侣 / 双方 | 未设置 |
+| initiator | ME / PARTNER / BOTH / NATURAL | 我 / 伴侣 / 双方 / 自然发生 | 未设置 |
 | protection | YES / NO / UNKNOWN | 有 / 没有 / 不确定 | 未设置 |
-| intensity | VERY_LOW / LOW / MEDIUM / HIGH / VERY_HIGH | 非常低 / 低 / 中 / 高 / 非常高 | — |
 
 ---
 
@@ -354,7 +355,7 @@ Scaffold
 | 记录图标 | `EmojiPickerDialog` | 5 分类 63 个（基本 6 / 行为 14 / 地点 14 / 情感 12 / 趣味 17），含「重设」「保存」；默认取主类型 emoji |
 | 照片 | `PhotoPicker`（系统多选）→ 复制到 `filesDir/images/yyyy/MM/<uuid>.jpg` | 单张压到长边 ≤2048、质量 85；写入 `photo` 表 |
 | 伴侣 | `FlowRow` 多选 Chip | 不选任何伴侣 = 一个人（`is_solo=1`）；**编辑时**已删/已归档的已选伴侣同样显示并标「（已删除）」 |
-| 主动方 | 下拉 | 我 / 伴侣 / 双方 / 未设置 |
+| 主动方 | 下拉 | 我 / 伴侣 / 双方 / 自然发生 / 未设置 |
 | 时长 | 5 个预设 Chip(10/30/45/60/120) + `−` `+` 步进（步长 5，0–600） | 点 Chip 覆盖；`− +` 从当前值增减；未设置为 NULL |
 | 满意度 | 5 个星标 | 点第 n 颗 = n；再点同颗清零 |
 | 类型/情趣用品/地点/姿势 | `FlowRow` 多选 Chip（多选生效即写交叉表） | 类型至少 1 项？**否**，允许空（空时 icon 用记录级 emoji）；**编辑时**已删/已隐藏的已选项仍显示并标「（已删除）」，可点掉解除 |
@@ -395,7 +396,7 @@ TabRow（可滚动，9 项）：总览 / 性爱类型 / 地点 / 姿势 / 情趣
 |---|---|
 | 总览 | **11 张 StatCard**（2 列网格）：活动、伴侣人数、一个人、平均满意度、平均时长、总时长、防护措施、高潮、高潮（伴侣）、平均高潮次数、平均高潮次数（伴侣）+ 「和谁的活动」排行 + 「星期活动分布」柱图 |
 | 性爱类型 / 地点 / 姿势 / 情趣用品 | 头部「{N}条记录中，有{M}条填了这项」+ 免责说明 + 排行条（名称 / 次数 / 百分比） |
-| 主动方 | 环形图（我/伴侣/双方）+ 图例（次数 + 百分比） |
+| 主动方 | 环形图（我/伴侣/双方/自然发生）+ 图例（次数 + 百分比） |
 | 活动 / 高潮 / 时长 | 月度柱状图，顶部「总计：{N}」，Y 轴 5 档虚线网格 |
 
 空态：该 tab 的分子为 0 → 居中「数据还不够」。
@@ -412,12 +413,12 @@ TabRow（可滚动，9 项）：总览 / 性爱类型 / 地点 / 姿势 / 情趣
 
 结构：单页平铺卡片列表（不再分「你的 / 内置」两段），右下 FAB `+` 新增。
 
-- 卡片：名称 + 副标题（姿势显示「强度：xx」，有备注时追加在 `·` 之后）；行尾只有拖动手柄，点整行进入编辑。
+- 卡片：名称 + 副标题（备注）；行尾只有拖动手柄，点整行进入编辑。
 - 排序：拖动行尾手柄（≡）立即起拖，无需长按；拖动中其余行实时让位预览落点，松手后按展示顺序把全局 `sort_order` 重写为 1..N（内置与自建混排），拖到上下边缘自动滚动。
-- 四类都可编辑：点卡片进入「编辑{类型}」弹窗（姿势 = 名称 / 备注 / 强度，其余 = 名称 / 备注，底部 `删除` 与 `保存`，无「取消」——点弹窗外或返回键关闭）；FAB 打开「新增{类型}」（姿势强度默认「非常低」）。
+- 四类都可编辑：点卡片进入「编辑{类型}」弹窗（四类均为名称 / 备注，底部 `删除` 与 `保存`，无「取消」——点弹窗外或返回键关闭）；FAB 打开「新增{类型}」。
 - 不区分内置与自建：所有项都能编辑、删除、调序；删除走二次确认并软删，历史记录保留原名称。
 - 删除弹二次确认「确定删除「X」？」，软删且历史记录保留原名称；种子只在字典表为空时写入，删掉的内置项不会被重新种回来，**彻底删除（有墓碑）的内置项同样不会再种**（否则重启复活 + 墓碑让同步永久忽略，会造成多端分叉）。
-- 重名提示：新增 / 改名时若已有同名项（**含已删除项**），弹窗「已存在同名项」——命中未删项可「去编辑它」，命中已删项可「恢复它」（恢复时把这次填写的名称 / 备注 / 强度一并写回），也可「仍要新建」；改名只能「仍然保存」或取消。
+- 重名提示：新增 / 改名时若已有同名项（**含已删除项**），弹窗「已存在同名项」——命中未删项可「去编辑它」，命中已删项可「恢复它」（恢复时把这次填写的名称 / 备注一并写回），也可「仍要新建」；改名只能「仍然保存」或取消。
 - 已删除区：列表底部「已删除（N）」可展开，点「恢复」清除 `deleted_at`（并把 `sort_order` 追加到末尾，落点可预期），原 id 与历史关联一并回来；**在用项被删光时该区仍然可见**（空态只在整个字典都为空时出现）；点垃圾桶「彻底删除」则物理删行并写墓碑（`tombstone`），同步合并时墓碑优先，不会再被远端旧包带回来——**已有记录里的关联与名字快照保留**，展示时标「（已删除）」，统计排行与分母都不缩水。
 - 不再提供「显示 / 隐藏」：该功能已移除，`is_hidden` 列保留在库内仅为免迁移（不再参与任何界面或业务逻辑）。
 

@@ -600,10 +600,11 @@ private fun InitiatorTab(snapshot: StatsSnapshot) {
 }
 
 @Composable
-private fun initiatorColor(index: Int) = when (index % 3) {
+private fun initiatorColor(index: Int) = when (index % 4) {
     0 -> MaterialTheme.colorScheme.primary
     1 -> MaterialTheme.colorScheme.tertiary
-    else -> MaterialTheme.colorScheme.secondary
+    2 -> MaterialTheme.colorScheme.secondary
+    else -> MaterialTheme.colorScheme.primaryContainer
 }
 
 @Composable

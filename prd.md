@@ -42,7 +42,6 @@ Agent 必须严格按照以下结构定义 Entity 和关系。**所有表均包�
 3.  **`Position` (体位)**
     *   `id`: String (UUID, PK)
     *   `name`: String
-    *   `intensity`: String (Enum: VERY_LOW, LOW, MEDIUM, HIGH, VERY_HIGH)
     *   `notes`: String?
 4.  **`Toy` (情趣用品)**
     *   `id`: String (UUID, PK)
@@ -56,7 +55,7 @@ Agent 必须严格按照以下结构定义 Entity 和关系。**所有表均包�
     *   `timestamp`: Long (活动发生时间)
     *   `durationMinutes`: Int? (时长，单位分钟)
     *   `satisfaction`: Float? (1.0 - 5.0 星)
-    *   `initiator`: String (Enum: ME, PARTNER, BOTH)
+    *   `initiator`: String (Enum: ME, PARTNER, BOTH, NATURAL)
     *   `myOrgasmCount`: Int?
     *   `partnerOrgasmCount`: Int?
     *   `protectionUsed`: String? (Enum: YES, NO, UNKNOWN)

@@ -13,6 +13,19 @@ data class NamedCount(val name: String, val count: Int, val percent: Double)
 
 data class MonthPoint(val label: String, val value: Int)
 
+/**
+ * 主动方枚举 → 统计页中文名。
+ *
+ * 必须覆盖主动方的全部取值：`named()` 遇到没有名字的 key 会直接丢掉，
+ * 新增枚举值忘了同步就会让它从「主动方」统计里静默消失（`InitiatorLabelsTest` 兜底）。
+ */
+internal val INITIATOR_LABELS = mapOf(
+    "ME" to "我",
+    "PARTNER" to "伴侣",
+    "BOTH" to "双方",
+    "NATURAL" to "自然发生",
+)
+
 data class StatsSnapshot(
     val total: Int = 0,
     val partnerCount: Int = 0,
@@ -122,7 +135,7 @@ class StatsRepository @Inject constructor(
             toys = named(dao.toyCounts(from, to, partnerId, soloOnly), toyNames, withToy),
             initiators = named(
                 dao.initiatorCounts(from, to, partnerId, soloOnly),
-                mapOf("ME" to "我", "PARTNER" to "伴侣", "BOTH" to "双方"),
+                INITIATOR_LABELS,
                 dao.initiatorCounts(from, to, partnerId, soloOnly).sumOf { it.count },
             ),
             weekdays = weekdays,

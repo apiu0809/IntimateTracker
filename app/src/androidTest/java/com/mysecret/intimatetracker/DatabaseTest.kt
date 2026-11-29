@@ -4,7 +4,9 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mysecret.intimatetracker.data.db.AppDatabase
+import com.mysecret.intimatetracker.data.db.LocationEntity
 import com.mysecret.intimatetracker.data.db.PartnerEntity
+import com.mysecret.intimatetracker.data.db.PositionEntity
 import com.mysecret.intimatetracker.data.db.RecordEntity
 import com.mysecret.intimatetracker.data.db.RecordPartnerCrossRef
 import com.mysecret.intimatetracker.data.db.Seeder
@@ -38,15 +40,15 @@ class DatabaseTest {
     }
 
     @Test
-    fun seed_writes_10_types_23_locations_0_positions() = runBlocking {
+    fun seed_writes_10_types_16_locations_12_positions() = runBlocking {
         Seeder.seed(db)
 
         assertEquals(10, db.sexTypeDao().count())
-        assertEquals(23, db.locationDao().count())
-        assertEquals(0, db.positionDao().count())
+        assertEquals(16, db.locationDao().count())
+        assertEquals(12, db.positionDao().count())
         assertEquals(10, db.sexTypeDao().countBuiltin())
-        assertEquals(23, db.locationDao().countBuiltin())
-        assertEquals(0, db.positionDao().countBuiltin())
+        assertEquals(16, db.locationDao().countBuiltin())
+        assertEquals(12, db.positionDao().countBuiltin())
     }
 
     @Test
@@ -55,8 +57,48 @@ class DatabaseTest {
         Seeder.seed(db)
 
         assertEquals(10, db.sexTypeDao().count())
-        assertEquals(23, db.locationDao().count())
-        assertEquals(0, db.positionDao().count())
+        assertEquals(16, db.locationDao().count())
+        assertEquals(12, db.positionDao().count())
+    }
+
+    @Test
+    fun seed_soft_deletes_legacy_builtin_items_but_keeps_new_seeds() = runBlocking {
+        val now = System.currentTimeMillis()
+        db.positionDao().upsert(
+            PositionEntity(
+                id = "pos_001",
+                name = "旧内置姿势",
+                isBuiltin = true,
+                sortOrder = 0,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+        db.locationDao().upsert(
+            LocationEntity(
+                id = "loc_003",
+                name = "淋浴间",
+                isBuiltin = true,
+                sortOrder = 0,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+
+        Seeder.seed(db)
+
+        assertNotNull(
+            "旧版内置姿势（pos_001…）应被软删，可在字典「已删除」区恢复",
+            db.positionDao().byIdIncludingDeleted("pos_001")?.deletedAt,
+        )
+        assertNotNull(
+            "不在新列表里的旧地点（loc_003 淋浴间）应被软删",
+            db.locationDao().byIdIncludingDeleted("loc_003")?.deletedAt,
+        )
+        assertEquals("新版内置姿势不能被 legacy 清理误删", 12, db.positionDao().countBuiltin())
+        assertEquals("新版内置地点不能被 legacy 清理误删", 16, db.locationDao().countBuiltin())
+        assertNotNull(db.positionDao().byIdIncludingDeleted("pos_101"))
+        assertNotNull(db.locationDao().byIdIncludingDeleted("loc_024"))
     }
 
     @Test

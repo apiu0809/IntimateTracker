@@ -13,7 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 数据库迁移回归：v1 → v2 → v3。
+ * 数据库迁移回归：v1 → v2 → v3 / v4 / v5。
  *
  * 校验点是「旧库能升上来」+「新列存在且默认值合理」，不重复测业务逻辑。
  * schema 由 KSP 导出到 `app/schemas`，测试通过 `androidTest` assets 读取。
@@ -138,6 +138,33 @@ class MigrationTest {
         db.query("SELECT COUNT(*) FROM record_sex_type_cross_ref").use { cursor ->
             assertTrue(cursor.moveToFirst())
             assertEquals("字典删除后关联必须留下", 1, cursor.getInt(0))
+        }
+    }
+
+    /**
+     * v5 的核心承诺：position 去掉 intensity 列，但行、排序与备注都保留。
+     * （旧强度值直接丢弃，按「不考虑旧版兼容」处理。）
+     */
+    @Test
+    fun migrate_4_to_5_drops_position_intensity_and_keeps_rows() {
+        helper.createDatabase(TEST_DB, 4).use { db ->
+            db.execSQL(
+                "INSERT INTO position (id, name, intensity, notes, is_builtin, is_hidden, sort_order, created_at, updated_at) " +
+                    "VALUES ('pos_old', '旧姿势', 'HIGH', '旧备注', 1, 0, 3, 1000, 1000)",
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 5, true, Migrations.MIGRATION_4_5)
+
+        db.query("SELECT name, notes, is_builtin, sort_order FROM position WHERE id = 'pos_old'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("旧姿势", cursor.getString(0))
+            assertEquals("旧备注", cursor.getString(1))
+            assertEquals(1, cursor.getInt(2))
+            assertEquals(3, cursor.getInt(3))
+        }
+        db.query("SELECT * FROM position WHERE 1 = 0").use { cursor ->
+            assertTrue("v5 的 position 不应再有 intensity 列", cursor.columnNames.none { it == "intensity" })
         }
     }
 

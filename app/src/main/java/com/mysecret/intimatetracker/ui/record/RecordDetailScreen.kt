@@ -170,6 +170,7 @@ fun RecordDetailScreen(
                                     Initiator.ME -> stringResource(R.string.initiator_me)
                                     Initiator.PARTNER -> stringResource(R.string.initiator_partner)
                                     Initiator.BOTH -> stringResource(R.string.initiator_both)
+                                    Initiator.NATURAL -> stringResource(R.string.initiator_natural)
                                 },
                             )
                         }

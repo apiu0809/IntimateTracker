@@ -265,6 +265,7 @@ fun AddRecordScreen(
                             Initiator.ME -> stringResource(R.string.initiator_me)
                             Initiator.PARTNER -> stringResource(R.string.initiator_partner)
                             Initiator.BOTH -> stringResource(R.string.initiator_both)
+                            Initiator.NATURAL -> stringResource(R.string.initiator_natural)
                             null -> stringResource(R.string.common_unset)
                         },
                         options = listOf(
@@ -272,6 +273,7 @@ fun AddRecordScreen(
                             Initiator.ME to stringResource(R.string.initiator_me),
                             Initiator.PARTNER to stringResource(R.string.initiator_partner),
                             Initiator.BOTH to stringResource(R.string.initiator_both),
+                            Initiator.NATURAL to stringResource(R.string.initiator_natural),
                         ),
                         onSelect = { value -> viewModel.update { it.copy(initiator = value) } },
                     )

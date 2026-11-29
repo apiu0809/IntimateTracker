@@ -9,7 +9,6 @@ import androidx.lifecycle.viewModelScope
 import com.mysecret.intimatetracker.data.repo.DictionaryItem
 import com.mysecret.intimatetracker.data.repo.DictionaryKind
 import com.mysecret.intimatetracker.data.repo.DictionaryRepository
-import com.mysecret.intimatetracker.domain.model.Intensity
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -21,7 +20,6 @@ data class PendingDictionarySave(
     val item: DictionaryItem?,
     val name: String,
     val note: String,
-    val intensity: Intensity,
     val duplicate: DictionaryItem,
 )
 
@@ -47,14 +45,14 @@ class DictionaryViewModel @Inject constructor(
     var pendingSave by mutableStateOf<PendingDictionarySave?>(null)
         private set
 
-    fun submit(item: DictionaryItem?, name: String, note: String, intensity: Intensity) {
+    fun submit(item: DictionaryItem?, name: String, note: String) {
         if (name.isBlank()) return
         viewModelScope.launch {
             val duplicate = repository.findByName(kind, name, item?.id)
             if (duplicate == null) {
-                persist(item, name, note, intensity)
+                persist(item, name, note)
             } else {
-                pendingSave = PendingDictionarySave(item, name, note, intensity, duplicate)
+                pendingSave = PendingDictionarySave(item, name, note, duplicate)
             }
         }
     }
@@ -63,7 +61,7 @@ class DictionaryViewModel @Inject constructor(
     fun saveAnyway() {
         val pending = pendingSave ?: return
         pendingSave = null
-        persist(pending.item, pending.name, pending.note, pending.intensity)
+        persist(pending.item, pending.name, pending.note)
     }
 
     fun dismissDuplicate() {
@@ -74,7 +72,7 @@ class DictionaryViewModel @Inject constructor(
         viewModelScope.launch { repository.restore(kind, item.id) }
     }
 
-    /** 重名命中的是已删项时，直接把它恢复，并把这次填的名称 / 备注 / 强度写回。 */
+    /** 重名命中的是已删项时，直接把它恢复，并把这次填的名称 / 备注写回。 */
     fun restoreDuplicate() {
         val pending = pendingSave ?: return
         pendingSave = null
@@ -84,7 +82,6 @@ class DictionaryViewModel @Inject constructor(
                 id = pending.duplicate.id,
                 name = pending.name,
                 note = pending.note,
-                intensity = pending.intensity,
             )
         }
     }
@@ -107,10 +104,10 @@ class DictionaryViewModel @Inject constructor(
         viewModelScope.launch { repository.purge(kind, item.id) }
     }
 
-    private fun persist(item: DictionaryItem?, name: String, note: String, intensity: Intensity) {
+    private fun persist(item: DictionaryItem?, name: String, note: String) {
         viewModelScope.launch {
-            if (item == null) repository.add(kind, name, note, intensity)
-            else repository.update(kind, item.id, name, note, intensity)
+            if (item == null) repository.add(kind, name, note)
+            else repository.update(kind, item.id, name, note)
         }
     }
 

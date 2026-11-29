@@ -75,13 +75,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.repo.DictionaryItem
 import com.mysecret.intimatetracker.data.repo.DictionaryKind
-import com.mysecret.intimatetracker.domain.model.Intensity
 import com.mysecret.intimatetracker.ui.component.AppFab
 import com.mysecret.intimatetracker.ui.component.EmptyState
-import com.mysecret.intimatetracker.ui.component.FormSelectField
 import com.mysecret.intimatetracker.ui.component.FormTextField
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
-import com.mysecret.intimatetracker.ui.component.label
 import com.mysecret.intimatetracker.ui.component.pressScale
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -116,7 +113,6 @@ private data class EditorRequest(
     val item: DictionaryItem? = null,
     val name: String = "",
     val note: String = "",
-    val intensity: Intensity = Intensity.VERY_LOW,
 )
 
 @Composable
@@ -157,7 +153,6 @@ fun DictionaryScreen(
                                 item = item,
                                 name = item.name,
                                 note = item.note.orEmpty(),
-                                intensity = item.intensity ?: Intensity.VERY_LOW,
                             )
                         },
                         onMove = viewModel::move,
@@ -183,10 +178,8 @@ fun DictionaryScreen(
                     if (request.item == null) kind.addTitleRes() else kind.editTitleRes(),
                 ),
 
-                withIntensity = kind == DictionaryKind.POSITION,
                 initialName = request.name,
                 initialNote = request.note,
-                initialIntensity = request.intensity,
                 canDelete = request.item != null,
                 onDismiss = { editor = null },
                 onDelete = {
@@ -195,8 +188,8 @@ fun DictionaryScreen(
                         viewModel.askDelete(item)
                     }
                 },
-                onSave = { name, note, intensity ->
-                    viewModel.submit(request.item, name, note, intensity)
+                onSave = { name, note ->
+                    viewModel.submit(request.item, name, note)
                     editor = null
                 },
             )
@@ -235,7 +228,6 @@ fun DictionaryScreen(
                             item = duplicate,
                             name = duplicate.name,
                             note = duplicate.note.orEmpty(),
-                            intensity = duplicate.intensity ?: Intensity.VERY_LOW,
                         )
                     }) {
                         Text(stringResource(R.string.duplicate_edit_existing))
@@ -546,13 +538,8 @@ private fun DeletedDictionarySection(
 }
 
 @Composable
-private fun subtitleFor(item: DictionaryItem): String? {
-    val parts = buildList {
-        item.intensity?.let { add("${stringResource(R.string.dict_intensity)}：${it.label()}") }
-        item.note?.takeIf { it.isNotBlank() }?.let { add(it) }
-    }
-    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
-}
+private fun subtitleFor(item: DictionaryItem): String? =
+    item.note?.takeIf { it.isNotBlank() }
 
 @Composable
 private fun DictionaryRow(
@@ -658,18 +645,15 @@ private fun DictionaryRow(
 private fun DictionaryEditorDialog(
     title: String,
 
-    withIntensity: Boolean,
     initialName: String,
     initialNote: String,
-    initialIntensity: Intensity,
     canDelete: Boolean,
     onDismiss: () -> Unit,
     onDelete: () -> Unit,
-    onSave: (String, String, Intensity) -> Unit,
+    onSave: (String, String) -> Unit,
 ) {
     var name by remember { mutableStateOf(initialName) }
     var note by remember { mutableStateOf(initialNote) }
-    var intensity by remember { mutableStateOf(initialIntensity) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -697,15 +681,6 @@ private fun DictionaryEditorDialog(
                     value = note,
                     onValueChange = { note = it },
                 )
-                if (withIntensity) {
-                    Spacer(Modifier.height(8.dp))
-                    FormSelectField(
-                        label = stringResource(R.string.dict_intensity),
-                        value = intensity.label(),
-                        options = Intensity.entries.map { it to it.label() },
-                        onSelect = { intensity = it },
-                    )
-                }
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (canDelete) {
@@ -718,7 +693,7 @@ private fun DictionaryEditorDialog(
                     }
                     Spacer(Modifier.weight(1f))
                     Button(
-                        onClick = { onSave(name, note, intensity) },
+                        onClick = { onSave(name, note) },
                         enabled = name.isNotBlank(),
                         shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 26.dp, vertical = 12.dp),

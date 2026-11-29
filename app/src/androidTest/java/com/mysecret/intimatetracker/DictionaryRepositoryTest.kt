@@ -12,7 +12,6 @@ import com.mysecret.intimatetracker.data.db.Seeder
 import com.mysecret.intimatetracker.data.repo.DictionaryItem
 import com.mysecret.intimatetracker.data.repo.DictionaryKind
 import com.mysecret.intimatetracker.data.repo.DictionaryRepository
-import com.mysecret.intimatetracker.domain.model.Intensity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -51,13 +50,12 @@ class DictionaryRepositoryTest {
     }
 
     @Test
-    fun add_position_keeps_name_note_intensity_and_triggers_sync() = runBlocking {
-        repository.add(DictionaryKind.POSITION, "  背身女上位  ", "  偏深  ", Intensity.VERY_LOW)
+    fun add_position_keeps_name_and_note_and_triggers_sync() = runBlocking {
+        repository.add(DictionaryKind.POSITION, "  背身女上位  ", "  偏深  ")
 
         val item = repository.observe(DictionaryKind.POSITION).first().single()
         assertEquals("背身女上位", item.name)
         assertEquals("偏深", item.note)
-        assertEquals(Intensity.VERY_LOW, item.intensity)
         assertEquals(1, syncCalls)
     }
 
@@ -83,15 +81,14 @@ class DictionaryRepositoryTest {
 
     @Test
     fun update_position_changes_content_but_keeps_sort_order_and_flags() = runBlocking {
-        repository.add(DictionaryKind.POSITION, "传教士", "经典", Intensity.LOW)
+        repository.add(DictionaryKind.POSITION, "传教士", "经典")
         val before = repository.observe(DictionaryKind.POSITION).first().single()
 
-        repository.update(DictionaryKind.POSITION, before.id, "传教士改", "改良", Intensity.HIGH)
+        repository.update(DictionaryKind.POSITION, before.id, "传教士改", "改良")
 
         val after = repository.observe(DictionaryKind.POSITION).first().single()
         assertEquals("传教士改", after.name)
         assertEquals("改良", after.note)
-        assertEquals(Intensity.HIGH, after.intensity)
         assertEquals(
             db.positionDao().byId(before.id)?.sortOrder,
             db.positionDao().byId(after.id)?.sortOrder,
@@ -101,17 +98,17 @@ class DictionaryRepositoryTest {
 
     @Test
     fun update_is_ignored_for_blank_name() = runBlocking {
-        repository.add(DictionaryKind.POSITION, "侧入", null, Intensity.MEDIUM)
+        repository.add(DictionaryKind.POSITION, "侧入", null)
         val before = repository.observe(DictionaryKind.POSITION).first().single()
 
-        repository.update(DictionaryKind.POSITION, before.id, "   ", "备注", Intensity.HIGH)
+        repository.update(DictionaryKind.POSITION, before.id, "   ", "备注")
 
         assertEquals("侧入", repository.observe(DictionaryKind.POSITION).first().single().name)
     }
 
     @Test
     fun delete_soft_deletes_and_drops_item_from_list() = runBlocking {
-        repository.add(DictionaryKind.POSITION, "站立后入", null, Intensity.HIGH)
+        repository.add(DictionaryKind.POSITION, "站立后入", null)
         val item = repository.observe(DictionaryKind.POSITION).first().single()
 
         repository.delete(DictionaryKind.POSITION, item.id)
@@ -165,7 +162,7 @@ class DictionaryRepositoryTest {
 
     @Test
     fun restore_makes_deleted_item_visible_again() = runBlocking {
-        repository.add(DictionaryKind.POSITION, "侧入", "临时", Intensity.LOW)
+        repository.add(DictionaryKind.POSITION, "侧入", "临时")
         val item = repository.observe(DictionaryKind.POSITION).first().single()
         repository.delete(DictionaryKind.POSITION, item.id)
 
@@ -220,7 +217,7 @@ class DictionaryRepositoryTest {
         repository.add(DictionaryKind.TOY, "跳蛋", "入门款")
         val item = repository.observe(DictionaryKind.TOY).first().single()
 
-        repository.update(DictionaryKind.TOY, item.id, "跳蛋 Pro", "可遥控", Intensity.MEDIUM)
+        repository.update(DictionaryKind.TOY, item.id, "跳蛋 Pro", "可遥控")
 
         val after = repository.observe(DictionaryKind.TOY).first().single()
         assertEquals("跳蛋 Pro", after.name)
@@ -228,10 +225,39 @@ class DictionaryRepositoryTest {
     }
 
     @Test
+    fun deleted_builtin_position_is_not_reseeded() = runBlocking {
+        Seeder.seed(db)
+        val seeded = repository.observe(DictionaryKind.POSITION).first()
+        assertEquals(12, seeded.size)
+
+        repository.delete(DictionaryKind.POSITION, seeded.first().id)
+        assertEquals(11, repository.observe(DictionaryKind.POSITION).first().size)
+
+        Seeder.seed(db)
+
+        assertEquals(
+            "用户删掉的内置姿势不应被重新种回来",
+            11,
+            repository.observe(DictionaryKind.POSITION).first().size,
+        )
+    }
+
+    @Test
+    fun seeded_position_skips_existing_same_name() = runBlocking {
+        repository.add(DictionaryKind.POSITION, "传教士", null)
+
+        Seeder.seed(db)
+
+        val positions = repository.observe(DictionaryKind.POSITION).first()
+        assertEquals("同名自建项优先，不能出现两条「传教士」", 12, positions.size)
+        assertEquals(1, positions.count { it.name == "传教士" })
+    }
+
+    @Test
     fun deleted_builtin_locations_are_not_reseeded() = runBlocking {
         Seeder.seed(db)
         val seeded = repository.observe(DictionaryKind.LOCATION).first()
-        assertEquals(23, seeded.size)
+        assertEquals(16, seeded.size)
 
         seeded.forEach { repository.delete(DictionaryKind.LOCATION, it.id) }
         assertTrue(repository.observe(DictionaryKind.LOCATION).first().isEmpty())
@@ -262,7 +288,7 @@ class DictionaryRepositoryTest {
     fun purged_all_locations_are_not_reseeded() = runBlocking {
         Seeder.seed(db)
         val seeded = repository.observe(DictionaryKind.LOCATION).first()
-        assertEquals(23, seeded.size)
+        assertEquals(16, seeded.size)
         seeded.forEach {
             repository.delete(DictionaryKind.LOCATION, it.id)
             repository.purge(DictionaryKind.LOCATION, it.id)
@@ -287,13 +313,11 @@ class DictionaryRepositoryTest {
             target.id,
             "甲（改）",
             "恢复时的新备注",
-            Intensity.HIGH,
         )
 
         val items = repository.observe(DictionaryKind.POSITION).first()
         assertEquals("恢复项追加到末尾", listOf("乙", "丙", "甲（改）"), items.map { it.name })
         assertEquals("恢复时填的新备注要保留", "恢复时的新备注", items.last().note)
-        assertEquals(Intensity.HIGH, items.last().intensity)
         assertTrue(
             "恢复后不再出现在已删除区",
             repository.observeDeleted(DictionaryKind.POSITION).first().isEmpty(),

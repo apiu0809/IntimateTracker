@@ -22,7 +22,7 @@ import androidx.room.RoomDatabase
         RecordToyCrossRef::class,
         RecordLocationCrossRef::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {

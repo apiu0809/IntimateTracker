@@ -89,5 +89,29 @@ object Migrations {
         db.execSQL("CREATE INDEX index_${table}_$parentIdColumn ON $table($parentIdColumn)")
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    /**
+     * v5：position 去掉 intensity（姿势强度功能移除）。
+     *
+     * SQLite / API 26 不支持 `DROP COLUMN`，按 Room 推荐重建表并逐列搬数据；
+     * 旧强度值直接丢弃（按产品要求不考虑旧版兼容），其余字段与记录关联完全保留。
+     */
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE position_v5 (" +
+                    "id TEXT NOT NULL, name TEXT NOT NULL, notes TEXT, " +
+                    "is_builtin INTEGER NOT NULL, is_hidden INTEGER NOT NULL, " +
+                    "sort_order INTEGER NOT NULL, created_at INTEGER NOT NULL, " +
+                    "updated_at INTEGER NOT NULL, deleted_at INTEGER, PRIMARY KEY(id))",
+            )
+            db.execSQL(
+                "INSERT INTO position_v5 (id, name, notes, is_builtin, is_hidden, sort_order, created_at, updated_at, deleted_at) " +
+                    "SELECT id, name, notes, is_builtin, is_hidden, sort_order, created_at, updated_at, deleted_at FROM position",
+            )
+            db.execSQL("DROP TABLE position")
+            db.execSQL("ALTER TABLE position_v5 RENAME TO position")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 }

@@ -130,8 +130,16 @@ interface PositionDao {
     @Query("DELETE FROM position WHERE id = :id")
     suspend fun hardDelete(id: String)
 
-    @Query("UPDATE position SET deleted_at = :now, updated_at = :now WHERE is_builtin = 1 AND deleted_at IS NULL")
-    suspend fun softDeleteAllBuiltin(now: Long)
+    /**
+     * 老版本清理：软删不属于 [keepIds] 的内置姿势。
+     *
+     * 不能再用「删全部内置」——新版内置姿势也要靠 `is_builtin=1`，全删会在下次启动把默认项清空。
+     */
+    @Query(
+        "UPDATE position SET deleted_at = :now, updated_at = :now " +
+            "WHERE is_builtin = 1 AND deleted_at IS NULL AND id NOT IN (:keepIds)",
+    )
+    suspend fun softDeleteLegacyBuiltins(keepIds: List<String>, now: Long)
 
     @Query("SELECT COUNT(*) FROM position WHERE deleted_at IS NULL")
     suspend fun count(): Int
@@ -219,6 +227,9 @@ interface LocationDao {
 
     @Query("DELETE FROM location WHERE id = :id")
     suspend fun hardDelete(id: String)
+
+    @Query("UPDATE location SET deleted_at = :now, updated_at = :now WHERE is_builtin = 1 AND deleted_at IS NULL AND id NOT IN (:keepIds)")
+    suspend fun softDeleteLegacyBuiltins(keepIds: List<String>, now: Long)
 
     @Query("SELECT COUNT(*) FROM location WHERE deleted_at IS NULL")
     suspend fun count(): Int

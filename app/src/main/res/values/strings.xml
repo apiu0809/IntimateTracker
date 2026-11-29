@@ -106,7 +106,6 @@
     <string name="dict_empty">还没有内容</string>
     <string name="dict_empty_active">在用项都已删除，可从下方「已删除」里恢复</string>
     <string name="dict_name">名称</string>
-    <string name="dict_intensity">强度</string>
     <string name="dict_delete_confirm">确定删除「%1$s」？</string>
 
     <!-- 枚举 -->
@@ -124,11 +123,6 @@
     
     
     <string name="rel_other">其他</string>
-    <string name="intensity_very_low">非常低</string>
-    <string name="intensity_low">低</string>
-    <string name="intensity_medium">中</string>
-    <string name="intensity_high">高</string>
-    <string name="intensity_very_high">非常高</string>
 
     <!-- 记录表单 -->
     <string name="record_new">新增记录</string>
@@ -157,6 +151,7 @@
     <string name="initiator_me">我</string>
     <string name="initiator_partner">伴侣</string>
     <string name="initiator_both">双方</string>
+    <string name="initiator_natural">自然发生</string>
     <string name="protection_yes">有</string>
     <string name="protection_no">没有</string>
     <string name="protection_unknown">不确定</string>

@@ -7,7 +7,6 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.mysecret.intimatetracker.domain.model.Gender
 import com.mysecret.intimatetracker.domain.model.Initiator
-import com.mysecret.intimatetracker.domain.model.Intensity
 import com.mysecret.intimatetracker.domain.model.Protection
 import com.mysecret.intimatetracker.domain.model.RelationshipType
 
@@ -50,7 +49,6 @@ data class SexTypeEntity(
 data class PositionEntity(
     @PrimaryKey val id: String,
     val name: String,
-    val intensity: Intensity = Intensity.MEDIUM,
     val notes: String? = null,
     @ColumnInfo(name = "is_builtin") val isBuiltin: Boolean = false,
     @ColumnInfo(name = "is_hidden") val isHidden: Boolean = false,

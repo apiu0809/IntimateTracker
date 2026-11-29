@@ -8,7 +8,6 @@ import com.mysecret.intimatetracker.data.db.SexTypeEntity
 import com.mysecret.intimatetracker.data.db.TombstoneEntity
 import com.mysecret.intimatetracker.data.db.ToyEntity
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
-import com.mysecret.intimatetracker.domain.model.Intensity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -32,14 +31,12 @@ enum class DictionaryKind(val route: String, val table: String) {
 /**
  * 字典项的统一视图。
  *
- * 四类字典共用一套「名称 + 备注 + 强度（仅姿势）」结构：
- * 名称是记录表单里唯一展示的字段；备注只在管理页出现；强度只属于姿势。
+ * 各类字典共用一套「名称 + 备注」结构：名称是记录表单里唯一展示的字段，备注只在管理页出现。
  */
 data class DictionaryItem(
     val id: String,
     val name: String,
     val note: String? = null,
-    val intensity: Intensity? = null,
     /** 已软删（只用于「编辑记录」时把历史选项也显示出来）。 */
     val deleted: Boolean = false,
 )
@@ -56,7 +53,7 @@ class DictionaryRepository @Inject constructor(
         }
 
         DictionaryKind.POSITION -> db.positionDao().observeAll().map { list ->
-            list.map { DictionaryItem(it.id, it.name, it.notes, it.intensity) }
+            list.map { DictionaryItem(it.id, it.name, it.notes) }
         }
 
         DictionaryKind.TOY -> db.toyDao().observeAll().map { list ->
@@ -74,19 +71,19 @@ class DictionaryRepository @Inject constructor(
      */
     fun observeIncludingDeleted(kind: DictionaryKind): Flow<List<DictionaryItem>> = when (kind) {
         DictionaryKind.SEX_TYPE -> db.sexTypeDao().observeAllIncludingDeleted().map { list ->
-            list.map { DictionaryItem(it.id, it.name, it.notes, null, it.deletedAt != null) }
+            list.map { DictionaryItem(it.id, it.name, it.notes, it.deletedAt != null) }
         }
 
         DictionaryKind.POSITION -> db.positionDao().observeAllIncludingDeleted().map { list ->
-            list.map { DictionaryItem(it.id, it.name, it.notes, it.intensity, it.deletedAt != null) }
+            list.map { DictionaryItem(it.id, it.name, it.notes, it.deletedAt != null) }
         }
 
         DictionaryKind.TOY -> db.toyDao().observeAllIncludingDeleted().map { list ->
-            list.map { DictionaryItem(it.id, it.name, it.notes, null, it.deletedAt != null) }
+            list.map { DictionaryItem(it.id, it.name, it.notes, it.deletedAt != null) }
         }
 
         DictionaryKind.LOCATION -> db.locationDao().observeAllIncludingDeleted().map { list ->
-            list.map { DictionaryItem(it.id, it.name, it.notes, null, it.deletedAt != null) }
+            list.map { DictionaryItem(it.id, it.name, it.notes, it.deletedAt != null) }
         }
     }
 
@@ -119,7 +116,6 @@ class DictionaryRepository @Inject constructor(
         kind: DictionaryKind,
         name: String,
         note: String? = null,
-        intensity: Intensity = Intensity.VERY_LOW,
     ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
@@ -141,7 +137,6 @@ class DictionaryRepository @Inject constructor(
                 PositionEntity(
                     id = id,
                     name = trimmed,
-                    intensity = intensity,
                     notes = notes,
                     sortOrder = sort,
                     createdAt = now,
@@ -171,11 +166,10 @@ class DictionaryRepository @Inject constructor(
         id: String,
         name: String,
         note: String? = null,
-        intensity: Intensity = Intensity.VERY_LOW,
     ) {
         // 字典行与历史关联的 label 快照必须一起改，避免只改一半
         val changed = db.withTransaction {
-            updateInternal(kind, id, name, note, intensity, System.currentTimeMillis())
+            updateInternal(kind, id, name, note, System.currentTimeMillis())
         }
         if (changed) syncScheduler.onLocalChange()
     }
@@ -186,7 +180,6 @@ class DictionaryRepository @Inject constructor(
         id: String,
         name: String,
         note: String?,
-        intensity: Intensity,
         now: Long,
     ): Boolean {
         val trimmed = name.trim()
@@ -201,7 +194,7 @@ class DictionaryRepository @Inject constructor(
 
             DictionaryKind.POSITION -> db.positionDao().byId(id)?.let {
                 db.positionDao().upsert(
-                    it.copy(name = trimmed, notes = notes, intensity = intensity, updatedAt = now),
+                    it.copy(name = trimmed, notes = notes, updatedAt = now),
                 )
                 db.recordDao().relabelPosition(id, trimmed)
                 true
@@ -261,7 +254,7 @@ class DictionaryRepository @Inject constructor(
     }
 
     /**
-     * 重名时「恢复它」：清软删，同时把用户刚填的名称 / 备注 / 强度写回，
+     * 重名时「恢复它」：清软删，同时把用户刚填的名称 / 备注写回，
      * 避免恢复出旧数据而把新输入静默丢掉。
      */
     suspend fun restoreAndUpdate(
@@ -269,12 +262,11 @@ class DictionaryRepository @Inject constructor(
         id: String,
         name: String,
         note: String? = null,
-        intensity: Intensity = Intensity.VERY_LOW,
     ) {
         val now = System.currentTimeMillis()
         db.withTransaction {
             restoreInternal(kind, id, now)
-            updateInternal(kind, id, name, note, intensity, now)
+            updateInternal(kind, id, name, note, now)
         }
         syncScheduler.onLocalChange()
     }

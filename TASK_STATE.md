@@ -1,13 +1,13 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照时间：2026-11-29 23:35（Asia/Shanghai）
+> 快照时间：2026-11-29 23:58（Asia/Shanghai）
 > 用途：上下文告急时的交接文件；恢复工作请先读本文件，再读 `prd-v1.1.md`。
 
 ## 1. 任务目标
 
 按 `prd-v1.1.md` 实现 Android App「亲密记录 / Intimate Tracker」（Kotlin + Compose + Room + Hilt）。
 4 个 Sprint 均已于 2026-10-22 交付：**S1 骨架+数据层+字典/伴侣 → S2 记录表单+日历+历史 → S3 统计 9 页签 → S4 同步 v2+应用锁+导出**；
-当前版本 **v1.13.0**（versionCode 65，数据库 v4），2026-11-29 发布（tag `v1.13.0`）：筛选口径统一为「一个人」、统计新增一个人范围、移除节奏卡「排除只有自慰」、一个人无类型显示 🖐️（§2.23）。上一版 v1.12.1（versionCode 64）同日发布：时分滚轮改为惯性滑行 + 无限循环 + 3D 圆柱投影，年月弹层一屏 5 行（§2.22）。上一版 v1.12.0（versionCode 63）同日发布：记录时间精确到时分——日期与时间合并为一个弹窗（月历 + 时 / 分滚轮、农历 / 节气 / 节日、滑动翻月），记录行用「一个人」+ 副标题时刻替代写死的「时刻」（§2.21）。上一版 v1.11.1（versionCode 62）同日发布：清理 9 个历史 lint 错误（API 27 门禁、properties 转义、Compose 配置感知资源），无用户可见行为变化。再上一版 v1.11.0（versionCode 61）同日发布：WebDAV 从「多设备同步」重构为「单向备份 + 整包替换恢复」（§2.20）。再往前 v1.10.1（versionCode 60）：修复恢复旧备份会把已删照片的文件重新写回磁盘、留下孤儿文件的问题，并顺带回收历史孤儿媒体文件（§2.19）。v1.10.0（versionCode 59）：同步页新增「手动选择备份文件恢复」（§2.18）；v1.9.1（versionCode 58）2026-11-28 发布：修掉部分 ROM 上「跟随壁纸」完全不生效（§2.17）；v1.9.0（versionCode 57）同日发布：按 Material 3 Expressive 重构全部 UI 并把壁纸取色升级为主/次/第三三色驱动（§2.16）。当前 JVM 单测 122 项全绿（最近一次仪器测试 84 项）。再往前 v1.8.2（versionCode 56）2026-10-30 发布，修掉日历筛选图例方块与下方选项脱节（§2.15）；v1.8.1（versionCode 55）2026-10-25 发布，修的是字典拖动的直角投影（§2.14）。
+当前版本 **v1.13.0**（versionCode 65，数据库 v4；工作区未发布改动已升到 v5，见 §2.25），2026-11-29 发布（tag `v1.13.0`）：筛选口径统一为「一个人」、统计新增一个人范围、移除节奏卡「排除只有自慰」、一个人无类型显示 🖐️（§2.23）。上一版 v1.12.1（versionCode 64）同日发布：时分滚轮改为惯性滑行 + 无限循环 + 3D 圆柱投影，年月弹层一屏 5 行（§2.22）。上一版 v1.12.0（versionCode 63）同日发布：记录时间精确到时分——日期与时间合并为一个弹窗（月历 + 时 / 分滚轮、农历 / 节气 / 节日、滑动翻月），记录行用「一个人」+ 副标题时刻替代写死的「时刻」（§2.21）。上一版 v1.11.1（versionCode 62）同日发布：清理 9 个历史 lint 错误（API 27 门禁、properties 转义、Compose 配置感知资源），无用户可见行为变化。再上一版 v1.11.0（versionCode 61）同日发布：WebDAV 从「多设备同步」重构为「单向备份 + 整包替换恢复」（§2.20）。再往前 v1.10.1（versionCode 60）：修复恢复旧备份会把已删照片的文件重新写回磁盘、留下孤儿文件的问题，并顺带回收历史孤儿媒体文件（§2.19）。v1.10.0（versionCode 59）：同步页新增「手动选择备份文件恢复」（§2.18）；v1.9.1（versionCode 58）2026-11-28 发布：修掉部分 ROM 上「跟随壁纸」完全不生效（§2.17）；v1.9.0（versionCode 57）同日发布：按 Material 3 Expressive 重构全部 UI 并把壁纸取色升级为主/次/第三三色驱动（§2.16）。当前 JVM 单测 124 项全绿（最近一次仪器测试 84 项，本轮新增 4 个仪器用例待跑）。再往前 v1.8.2（versionCode 56）2026-10-30 发布，修掉日历筛选图例方块与下方选项脱节（§2.15）；v1.8.1（versionCode 55）2026-10-25 发布，修的是字典拖动的直角投影（§2.14）。
 
 已确认的四项产品决策：
 1. 范围裁剪：不做账号体系与增值模块，仅 WebDAV 文件同步
@@ -354,6 +354,24 @@ S4 已交付：WebDAV v2 同步（客户端/合并/设置页/测试）、应用�
 - 未做：已彻底删除伴侣的幽灵 chip（父行已物理删行，筛选面板不显示）；统计下拉仍只列活跃伴侣。
 - 已随 v1.13.0 发布。
 
+## 2.24 主动方新增「自然发生」（未发布）
+
+- 背景：主动方原本只有 我 / 伴侣 / 双方，遇到「没有明确的发起方、顺其自然」的记录只能留空，和「没填」混在一起。
+- 变更：`Initiator` 增加 `NATURAL`（自然发生）；记录表单下拉、详情页、统计「主动方」页签与标签同步；统计页环形图补第 4 个颜色。
+- 兼容：枚举按名字存 TEXT，无数据库迁移；旧记录 / 旧模板不受影响；旧版本 App 读到 `NATURAL` 会崩（按「不考虑旧版兼容」处理）。
+- 测试：新增 `InitiatorLabelsTest`，锁住「枚举值 ↔ 统计标签」一一对应，避免新增值从主动方统计里静默消失。
+- 验证：JVM 单测 123 项全绿；`assembleDebug` 通过。待发布。
+
+## 2.25 内置姿势 / 精简地点 / 移除强度（未发布，DB v5）
+
+- 背景：姿势字典一直为空、地点列表偏长且含不少罕见场景；姿势强度是用户不需要的字段。本次恢复 12 个默认姿势、把地点精简到 16 个常见场景、删掉强度。
+- 数据：`SeedData.positions` 12 项（id `pos_101…pos_112`，无强度）；`SeedData.locations` 16 项（稳定 id：保留项沿用 `loc_001…loc_023`，新增项 `loc_024…loc_029`）。
+- 种子：`Seeder` 对地点 / 姿势改为「按 id 补齐缺失项」；`cleanupLegacyBuiltins` 软删不在当前列表里的旧内置地点 / 姿势，保护新默认项不被误删；用户自建、同名（未删）、已删、墓碑项都不覆盖 / 不复活；新项排序追加到现有列表末尾。
+- 强度移除：`PositionEntity.intensity`、`DictionaryItem.intensity`、字典编辑弹窗 / 列表副标题 / 表单强度 UI、`Intensity` 枚举与文案全部删除；DB v4 → v5 用 `MIGRATION_4_5` 重建 `position` 表（SQLite API 26 不支持 DROP COLUMN），旧强度值直接丢弃。
+- 兼容：按「不考虑旧版兼容」处理——旧 App 读不了 `NATURAL`，旧备份里的 `position.intensity` 不做转换；当前数据库通过迁移保留其余字段与关联。
+- 测试：`SeedDataTest` 断言 10/16/12、名称唯一、id 唯一；`DatabaseTest` 断言首启 10/16/12、幂等、旧内置地点 / 姿势软删且新种子保留；`DictionaryRepositoryTest` 断言删掉的内置不重种、同名自建优先；`MigrationTest` 新增 4→5（行 / 备注保留、intensity 列消失）。
+- 验证：JVM 单测 124 项全绿；`assembleDebug` / `assembleDebugAndroidTest` / `lintDebug` 通过。待发布。
+
 ## 3. 剩余事项（2026-10-24 按代码核对后重写）
 > 旧版本节停留在 S1 阶段。核对后确认已落地、可从待办移除的：S2/S3/S4 全部功能、伴侣头像（导入/中心裁切 512px/更换/移除）、
 > 简化输入（已改为记录表单内 `SimplifiedInputSheet`）、偏好设置、应用锁、WebDAV、导出/清空、Room v2 迁移、应用图标。
@@ -449,7 +467,7 @@ git add -A; git commit -m "..."; git push
 | 外观 | `material3 1.4.0` 的 `MaterialExpressiveTheme` / `MotionScheme` 仍是 `internal`，不能直接用；想要表达式动效得先升 Compose BOM（Vector 用的是更新版本）。当前只换色板 / 形状 / 字距 |
 | 外观 | 跟随壁纸取色需 API 31+（`minSdk 26`），低于此版本自动回落到种子色；`dynamic*ColorScheme` 已用就地 `Build.VERSION.SDK_INT` 守卫（lint 友好） |
 | 数据 | 关联表只对 `record` 级联；伴侣 / 字典行被物理删除后**关联与名字快照保留**（v4 历史真相，`HistoryTruthPurgeTest` 锁定）；软删同样保留 |
-| 迁移 | DB version=4，迁移集中在 `Migrations.kt`（`Migrations.ALL`），schema 已导出 `1.json` ~ `4.json`；再加列必须补 Migration 并导出 schema |
+| 迁移 | DB version=5，迁移集中在 `Migrations.kt`（`Migrations.ALL`），schema 已导出 `1.json` ~ `5.json`；再加列必须补 Migration 并导出 schema |
 | 测试 | 2026-10-25 真机 24129PN74C（Android 17）+ 模拟器 Pixel_10_Pro：`connectedDebugAndroidTest` 各 82 项全绿（0 failure）；JVM 57 项全绿 |
 | 测试（真机） | MIUI 每次 ADB 安装弹「USB 安装提示」，10 秒内不点「继续安装」即 `INSTALL_FAILED_USER_RESTRICTED`；跑 `connectedDebugAndroidTest` 需盯手机确认 |
 | 数据 | pm clear 后旧记录仍可能出现（WAL/文件残留），验证前用 **卸载重装** 才是干净状态 |

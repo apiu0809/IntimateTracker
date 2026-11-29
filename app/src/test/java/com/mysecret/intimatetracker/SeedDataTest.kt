@@ -14,12 +14,23 @@ class SeedDataTest {
 
     @Test
     fun `locations count matches spec`() {
-        assertEquals(23, SeedData.locations.size)
+        assertEquals(16, SeedData.locations.size)
     }
 
     @Test
-    fun `positions are user defined only`() {
-        assertTrue(SeedData.positions.isEmpty())
+    fun `positions count matches spec`() {
+        assertEquals(12, SeedData.positions.size)
+    }
+
+    @Test
+    fun `locations cover the common set and drop the rare ones`() {
+        val names = SeedData.locations.map { it.name }.toSet()
+
+        assertTrue(names.containsAll(setOf("卧室", "客厅", "厨房", "厕所", "沙发", "浴室", "酒店", "办公室")))
+        assertTrue(
+            "不常见 / 敏感场景不应再作为内置项",
+            names.none { it in setOf("淋浴间", "车库", "后院", "屋顶", "按摩浴缸", "家", "饭店", "剧院", "学校", "博物馆", "飞机", "火车", "船上") },
+        )
     }
 
     @Test
@@ -33,8 +44,8 @@ class SeedDataTest {
     @Test
     fun `names are unique inside each dictionary`() {
         assertEquals(10, SeedData.sexTypes.map { it.name }.distinct().size)
-        assertEquals(23, SeedData.locations.map { it.name }.distinct().size)
-        assertTrue(SeedData.positions.isEmpty())
+        assertEquals(16, SeedData.locations.map { it.name }.distinct().size)
+        assertEquals(12, SeedData.positions.map { it.name }.distinct().size)
     }
 
     @Test

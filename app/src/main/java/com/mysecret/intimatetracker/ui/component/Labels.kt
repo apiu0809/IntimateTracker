@@ -5,7 +5,6 @@ import androidx.compose.ui.res.stringResource
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.db.PartnerEntity
 import com.mysecret.intimatetracker.domain.model.Gender
-import com.mysecret.intimatetracker.domain.model.Intensity
 import com.mysecret.intimatetracker.domain.model.RelationshipType
 import com.mysecret.intimatetracker.domain.withDeletedMarker
 
@@ -31,17 +30,6 @@ fun RelationshipType.label(): String = stringResource(
         RelationshipType.COLLEAGUE -> R.string.rel_colleague
         RelationshipType.STRANGER -> R.string.rel_stranger
         RelationshipType.OTHER -> R.string.rel_other
-    },
-)
-
-@Composable
-fun Intensity.label(): String = stringResource(
-    when (this) {
-        Intensity.VERY_LOW -> R.string.intensity_very_low
-        Intensity.LOW -> R.string.intensity_low
-        Intensity.MEDIUM -> R.string.intensity_medium
-        Intensity.HIGH -> R.string.intensity_high
-        Intensity.VERY_HIGH -> R.string.intensity_very_high
     },
 )
 
