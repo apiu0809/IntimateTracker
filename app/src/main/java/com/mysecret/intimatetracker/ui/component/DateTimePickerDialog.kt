@@ -17,12 +17,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.snapFlingBehavior
+import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import kotlinx.coroutines.flow.filter
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PageSize
-import androidx.compose.foundation.pager.PagerDefaults
-import androidx.compose.foundation.pager.PagerSnapDistance
-import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +39,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -445,8 +451,11 @@ private fun YearMonthPicker(
 }
 
 /**
- * 单列滚轮：VerticalPager 的每一页就是一格，上下留一格高度的 padding 让选中项停在正中。
- * 松手后把落点回写出去，滚动过程中不做提交，避免手指划过时产生一串中间值。
+ * 单列滚轮：`LazyColumn` + 官方 snapping 的 fling 行为（吸附到视口中心）。
+ *
+ * 和 VerticalPager 的差别在「松手之后」：pager 会先算一个目标页再弹过去；
+ * 这里先用 `exponentialDecay` 继续滑、逐渐减速，再由 `snapFlingBehavior` 吸附到最近一格，
+ * 也就是 iOS 滚轮那种「短促一甩还会继续走一段」的手感。
  */
 @Composable
 private fun WheelColumn(
@@ -455,53 +464,60 @@ private fun WheelColumn(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // 一行更矮、一屏五条：和参考图一样是「密一点的滚轮」，滚动时能看清前后各两条。
     val rows = 5
     val itemHeight = 34.dp
-    val state = rememberPagerState(
-        initialPage = values.indexOf(selected).coerceAtLeast(0),
-        pageCount = { values.size },
+    val state = rememberLazyListState(
+        initialFirstVisibleItemIndex = values.indexOf(selected).coerceAtLeast(0),
     )
     val haptics = LocalHapticFeedback.current
+    // 松手后的滑行距离：指数衰减比默认 spline 更「短一点」，短促一甩大约再走几格就停，
+    // 不会一路冲到列表尽头；吸附用偏软的弹簧，落格没有硬拽感。
+    val decay = remember { exponentialDecay<Float>(frictionMultiplier = 1.1f) }
+    val snapSpec = remember { spring<Float>(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 0.5f) }
+    val snapProvider = remember(state) { SnapLayoutInfoProvider(state, SnapPosition.Center) }
+    val flingBehavior = remember(snapProvider, decay, snapSpec) {
+        snapFlingBehavior(snapProvider, decay, snapSpec)
+    }
     LaunchedEffect(state) {
         var first = true
-        snapshotFlow { state.settledPage }.collect { page ->
-            onSelect(values[page])
-            // 每落一格给一次轻反馈；首次组合不算「换了一格」。
-            if (!first) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            first = false
-        }
+        // 等拖动 / 惯性完全停稳再回写；滚动途中不提交中间值。
+        snapshotFlow { state.isScrollInProgress }
+            .filter { !it }
+            .collect {
+                centeredIndex(state)?.let { index ->
+                    onSelect(values[index])
+                    if (!first) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    first = false
+                }
+            }
     }
-    VerticalPager(
+    LazyColumn(
         state = state,
-        pageSize = PageSize.Fixed(itemHeight),
+        flingBehavior = flingBehavior,
         contentPadding = PaddingValues(vertical = itemHeight * ((rows - 1) / 2)),
-        beyondViewportPageCount = 2,
-        // 快速一甩最多翻 3 格：不限制的话会一路滑出去，很难停在想要的数字上。
-        flingBehavior = PagerDefaults.flingBehavior(
-            state = state,
-            pagerSnapDistance = PagerSnapDistance.atMost(3),
-        ),
         modifier = modifier.height(itemHeight * rows),
-    ) { page ->
-        WheelItem(
-            text = values[page].toString().padStart(if (values.last() >= 100) 4 else 2, '0'),
-            pagerState = state,
-            page = page,
-        )
+    ) {
+        itemsIndexed(values) { index, value ->
+            Box(Modifier.fillMaxWidth().height(itemHeight), contentAlignment = Alignment.Center) {
+                WheelItem(
+                    text = value.toString().padStart(if (values.last() >= 100) 4 else 2, '0'),
+                    listState = state,
+                    index = index,
+                )
+            }
+        }
     }
 }
 
 /**
- * 一格数字：底下一层是常态色，上面盖一层主色，靠 graphicsLayer 在绘制阶段按「离中心多远」调
- * 透明度与缩放——`currentPageOffsetFraction` 是会每帧变化的标注状态，只在绘制阶段读，
- * 避免滚动时整列反复重组。
+ * 一格数字：底下一层是常态色，上面盖一层主色，靠 graphicsLayer 在绘制阶段按「离视口中心多远」
+ * 调透明度与缩放——布局偏移是每帧变化的，只在绘制阶段读，避免滚动时整列反复重组。
  */
 @Composable
 private fun WheelItem(
     text: String,
-    pagerState: PagerState,
-    page: Int,
+    listState: LazyListState,
+    index: Int,
 ) {
     val base = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
@@ -511,7 +527,7 @@ private fun WheelItem(
             style = MaterialTheme.typography.titleLarge,
             color = base,
             modifier = Modifier.graphicsLayer {
-                val highlight = highlightOf(pagerState, page)
+                val highlight = highlightOf(listState, index)
                 alpha = 0.30f + 0.70f * highlight
                 scaleX = 0.70f + 0.30f * highlight
                 scaleY = scaleX
@@ -522,7 +538,7 @@ private fun WheelItem(
             style = MaterialTheme.typography.titleLarge,
             color = accent,
             modifier = Modifier.graphicsLayer {
-                val highlight = highlightOf(pagerState, page)
+                val highlight = highlightOf(listState, index)
                 alpha = highlight
                 scaleX = 0.70f + 0.30f * highlight
                 scaleY = scaleX
@@ -532,11 +548,20 @@ private fun WheelItem(
 }
 
 /** 0 = 偏离中心一格以上，1 = 正对中心；只在绘制阶段调用。 */
-private fun highlightOf(state: PagerState, page: Int): Float {
-    val distance = abs(page - (state.currentPage + state.currentPageOffsetFraction))
+private fun highlightOf(state: LazyListState, index: Int): Float {
+    val info = state.layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return 0f
+    val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+    val distance = abs((item.offset + item.size / 2f) - center) / item.size
     return (1f - distance).coerceIn(0f, 1f)
 }
 
+/** 离视口中心最近的那一格；停稳后据此回写选中值。 */
+private fun centeredIndex(state: LazyListState): Int? {
+    val info = state.layoutInfo
+    val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
+    return info.visibleItemsInfo.minByOrNull { abs((it.offset + it.size / 2) - center) }?.index
+}
 private const val FIRST_YEAR = 1900
 private const val LAST_YEAR = 2100
 private val MONTH_COUNT = (LAST_YEAR - FIRST_YEAR + 1) * 12

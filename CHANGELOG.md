@@ -2,6 +2,11 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [Unreleased]
+
+### 变更
+
+- **时分滚轮改成惯性滑行 + 吸附**：原来的 `VerticalPager` 是「算一个目标页再弹过去」，短促一甩感受不到继续滑动；现在换成 `LazyColumn` + 官方 `snapFlingBehavior`——松手后先用 `exponentialDecay` 继续滑、逐渐减速，停稳前再吸附到最近一格。落格仍只回调一次并给轻反馈，一屏 5 条、行高 34dp 的视觉不变
 ## [1.12.0] - 2026-11-29
 
 ### 新增

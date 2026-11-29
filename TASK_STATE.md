@@ -332,6 +332,13 @@ S4 已交付：WebDAV v2 同步（客户端/合并/设置页/测试）、应用�
   - `AddRecordScreen`：标题栏副标题显示「日期 · 时刻」，点整行打开合并弹窗；`RecordDetailScreen` 标题下补时刻
 - 不做旧数据兼容：历史上被日期选择器写成 08:00 的记录不回填、不迁移（按本轮要求不考虑旧版本兼容）
 - 验证：JVM 单测 105 项全绿（`RecordClockTest` 9 项 + `ChineseCalendarTest` 10 项，覆盖 2026 全年 24 个节气与 2026 雨水修正）；模拟器实测 11 / 12 / 1 月的农历、节气、节日均正确（`evidence/s31-datetime-picker.png`、年月弹层 `s31-month-picker.png`）；真机 24129PN74C（369dp 宽）7 列 + 农历行无裁切、滑动翻月与年月弹层正常
+## 2.22 滚轮惯性滑行（2026-11-29，未发版）
+
+- 背景：v1.12.0 的时分滚轮用 `VerticalPager`，松手后是「算目标页 → 弹过去」，快速短甩没有继续滑动的手感。
+- 变更：`WheelColumn` 改为 `LazyColumn` + `snapFlingBehavior(SnapLayoutInfoProvider(state, Center), exponentialDecay(frictionMultiplier = 1.1f), spring(StiffnessMediumLow))`；选中项取离视口中心最近的一格，停稳后才回写并触发轻反馈。
+- 为什么不用 `rememberSnapFlingBehavior` 直接用默认值：默认衰减（spline）在模拟器上一次短甩能冲到列表尽头，1.1 的指数衰减更接近「再走几格就停」。
+- 验证：模拟器上同一手势的中间帧与最终帧不同（确实在松手后继续滚动），初始选中项仍居中；JVM 单测 105 项全绿；真机已装同版本测试包（未发新版本号）。
+- 待办：确认手感后再发 v1.12.1。
 ## 3. 剩余事项（2026-10-24 按代码核对后重写）
 > 旧版本节停留在 S1 阶段。核对后确认已落地、可从待办移除的：S2/S3/S4 全部功能、伴侣头像（导入/中心裁切 512px/更换/移除）、
 > 简化输入（已改为记录表单内 `SimplifiedInputSheet`）、偏好设置、应用锁、WebDAV、导出/清空、Room v2 迁移、应用图标。
