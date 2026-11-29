@@ -56,7 +56,7 @@
 | Compose BOM / material3 | 2026.09.00 / 1.5.0 |
 | Room | 2.8.5（KSP 2.2.10-2.0.2） |
 | Hilt / WorkManager | 2.60.1 / 2.10.0 |
-| Coil / OkHttp / Biometric | 3.3.0 / 4.12.0 / 1.1.0 |
+| Coil / OkHttp / Biometric / ExifInterface | 3.3.0 / 4.12.0 / 1.1.0 / 1.4.1 |
 | compileSdk / targetSdk / minSdk | 37 / 36 / 26 |
 
 ## 本地构建与测试
@@ -65,7 +65,7 @@
 $env:JAVA_HOME = "E:\Program Files\Android\Android Studio\jbr"   # JDK 21
 .\gradlew.bat assembleDebug
 .\gradlew.bat testDebugUnitTest          # JVM 单测（v1.14.0 清理后：121 项）
-.\gradlew.bat connectedDebugAndroidTest  # 仪器测试（需模拟器/真机；v1.14.0：88 项）
+.\gradlew.bat connectedDebugAndroidTest  # 仪器测试（需模拟器/真机；v1.14.0 修复后：90 项）
 .\gradlew.bat assembleRelease            # 签名包，见下
 ```
 

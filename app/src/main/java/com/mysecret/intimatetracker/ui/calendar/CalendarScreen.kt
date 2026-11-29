@@ -90,7 +90,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.db.PartnerEntity
@@ -130,8 +130,9 @@ private fun rowsOf(month: YearMonth): Int {
     return (offset + month.lengthOfMonth() + 6) / 7
 }
 
-private val PAGER_START: YearMonth = YearMonth.of(2000, 1)
-private const val PAGER_PAGES = 601
+// 与 DateTimePickerDialog 的 1900–2100 对齐，避免选到日历翻不到的年份。
+private val PAGER_START: YearMonth = YearMonth.of(1900, 1)
+private const val PAGER_PAGES = 2412
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -63,7 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.db.PartnerEntity
@@ -75,6 +75,7 @@ import com.mysecret.intimatetracker.ui.component.EmptyState
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
 import com.mysecret.intimatetracker.ui.component.pressScale
 import com.mysecret.intimatetracker.ui.component.rememberAnimationsEnabled
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private data class StatsTab(val labelRes: Int)
@@ -321,7 +322,7 @@ private fun OverviewTab(snapshot: StatsSnapshot, previous: StatsSnapshot?) {
 
     fun diff(cur: Double, pre: Double?, decimals: Boolean = false): String? {
         if (pre == null) return null
-        val shown = if (decimals) String.format("%.1f", pre) else pre.roundToInt().toString()
+        val shown = if (decimals) String.format(Locale.US, "%.1f", pre) else pre.roundToInt().toString()
         val pct = if (pre == 0.0) null else ((cur - pre) / pre * 100).roundToInt()
         return when {
             pct == null && cur == 0.0 -> "$shown · 0%"
@@ -356,7 +357,7 @@ private fun OverviewTab(snapshot: StatsSnapshot, previous: StatsSnapshot?) {
                     ),
                     Triple(
                         stringResource(R.string.stats_card_satisfaction),
-                        if (snapshot.avgSatisfaction == 0.0) "—" else String.format("%.1f", snapshot.avgSatisfaction),
+                        if (snapshot.avgSatisfaction == 0.0) "—" else String.format(Locale.US, "%.1f", snapshot.avgSatisfaction),
                         diff(snapshot.avgSatisfaction, previous?.avgSatisfaction, decimals = true),
                     ),
                     Triple(
@@ -386,12 +387,12 @@ private fun OverviewTab(snapshot: StatsSnapshot, previous: StatsSnapshot?) {
                     ),
                     Triple(
                         stringResource(R.string.stats_card_avg_orgasm),
-                        String.format("%.1f", snapshot.avgMyOrgasm),
+                        String.format(Locale.US, "%.1f", snapshot.avgMyOrgasm),
                         diff(snapshot.avgMyOrgasm, previous?.avgMyOrgasm, decimals = true),
                     ),
                     Triple(
                         stringResource(R.string.stats_card_avg_orgasm_partner),
-                        String.format("%.1f", snapshot.avgPartnerOrgasm),
+                        String.format(Locale.US, "%.1f", snapshot.avgPartnerOrgasm),
                         diff(snapshot.avgPartnerOrgasm, previous?.avgPartnerOrgasm, decimals = true),
                     ),
                 )

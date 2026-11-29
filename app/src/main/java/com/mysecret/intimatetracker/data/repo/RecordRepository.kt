@@ -17,6 +17,7 @@ import com.mysecret.intimatetracker.domain.model.Initiator
 import com.mysecret.intimatetracker.domain.model.Protection
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -181,8 +182,25 @@ class RecordRepository @Inject constructor(
             locationIds = dao.locationIds(id),
         )
     }
-    suspend fun delete(id: String) {
-        db.recordDao().softDelete(id, System.currentTimeMillis())
+    /**
+     * 删除记录及其照片。
+     *
+     * 记录本身只软删（备份/恢复要保留删除态），但照片行与磁盘文件一并清理：
+     * 「删除后无法恢复」不应该在私有目录里留下仍可读取的原图。
+     * [filesDir] 由调用方传入，纯 JVM 测试可以只验证数据库行。
+     */
+    suspend fun delete(id: String, filesDir: File? = null) {
+        val now = System.currentTimeMillis()
+        val photos = db.photoDao().byRecord(id)
+        db.withTransaction {
+            db.recordDao().softDelete(id, now)
+            photos.forEach { db.photoDao().softDelete(it.id, now) }
+        }
+        if (filesDir != null) {
+            photos.forEach { photo ->
+                runCatching { File(filesDir, photo.relPath).delete() }
+            }
+        }
         syncScheduler.onLocalChange()
     }
 

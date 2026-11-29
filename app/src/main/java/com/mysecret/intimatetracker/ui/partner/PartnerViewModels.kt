@@ -1,5 +1,6 @@
 package com.mysecret.intimatetracker.ui.partner
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -12,13 +13,18 @@ import com.mysecret.intimatetracker.data.repo.PartnerRepository
 import com.mysecret.intimatetracker.domain.model.Gender
 import com.mysecret.intimatetracker.domain.model.RelationshipType
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 
 @HiltViewModel
-class PartnerListViewModel @Inject constructor(private val repo: PartnerRepository) : ViewModel() {
+class PartnerListViewModel @Inject constructor(
+    private val repo: PartnerRepository,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
     val partners = kotlinx.coroutines.flow.combine(
         repo.observeActive(),
         repo.observeArchived(),
@@ -45,7 +51,13 @@ class PartnerListViewModel @Inject constructor(private val repo: PartnerReposito
     fun confirmPurge() {
         val target = pendingPurge ?: return
         pendingPurge = null
-        viewModelScope.launch { repo.purge(target.id) }
+        viewModelScope.launch {
+            repo.purge(target.id)
+            // 彻底删除后头像文件不再有任何引用，顺手回收，避免私有目录里留下旧头像。
+            target.avatarPath?.let { path ->
+                runCatching { File(context.filesDir, path).delete() }
+            }
+        }
     }
 }
 

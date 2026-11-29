@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
+import androidx.exifinterface.media.ExifInterface
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -50,6 +51,26 @@ class PhotoRepositoryTest {
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         bitmap.recycle()
         return Uri.fromFile(file)
+    }
+
+    private fun rotatedImage(width: Int, height: Int, orientation: Int): Uri {
+        val uri = sourceImage(width, height)
+        ExifInterface(requireNotNull(uri.path)).apply {
+            setAttribute(ExifInterface.TAG_ORIENTATION, orientation.toString())
+            saveAttributes()
+        }
+        return uri
+    }
+
+    @Test
+    fun import_applies_exif_orientation() = runBlocking {
+        val photos = repository.import(
+            "r1",
+            listOf(rotatedImage(100, 200, ExifInterface.ORIENTATION_ROTATE_90)),
+        )
+
+        assertEquals(200, photos.first().width)
+        assertEquals(100, photos.first().height)
     }
 
     @Test

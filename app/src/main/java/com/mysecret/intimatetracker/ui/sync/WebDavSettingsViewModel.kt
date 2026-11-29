@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -69,7 +70,7 @@ class WebDavSettingsViewModel @Inject constructor(
 
     var autoEnabled by mutableStateOf(false)
         private set
-    var intervalMinutes by mutableStateOf(SyncScheduler.DEFAULT_INTERVAL)
+    var intervalMinutes by mutableIntStateOf(SyncScheduler.DEFAULT_INTERVAL)
         private set
     var wifiOnly by mutableStateOf(true)
         private set
@@ -114,7 +115,8 @@ class WebDavSettingsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            settings.put(SettingEntity(WebDavKeys.PASSWORD, ""))
+            // 旧版本曾把密码明文写进 settings；现在只存 EncryptedSharedPreferences，顺手清掉残留。
+            settings.delete(WebDavKeys.PASSWORD)
             reloadConfig()
         }
     }
@@ -154,7 +156,6 @@ class WebDavSettingsViewModel @Inject constructor(
     private suspend fun persist() {
         settings.put(SettingEntity(WebDavKeys.URL, url.trim()))
         settings.put(SettingEntity(WebDavKeys.USER, user.trim()))
-        settings.put(SettingEntity(WebDavKeys.PASSWORD, ""))
         secureStore.setPassword(password)
         if (encryptionEnabled) secureStore.setBackupPassphrase(passphrase)
     }

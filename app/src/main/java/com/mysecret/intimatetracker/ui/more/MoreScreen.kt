@@ -56,8 +56,8 @@ fun MoreScreen(
     onOpenAbout: () -> Unit,
     onOpenPrefs: () -> Unit,
     lockViewModel: com.mysecret.intimatetracker.ui.lock.AppLockViewModel =
-        androidx.hilt.navigation.compose.hiltViewModel(),
-    moreViewModel: MoreViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
+        androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel(),
+    moreViewModel: MoreViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel(),
 ) {
     var showLockDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }

@@ -49,6 +49,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -70,7 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.repo.DictionaryItem
@@ -301,9 +303,9 @@ private class DragState {
     var id by mutableStateOf<String?>(null)
     var startIndex = 0
     var startScroll = 0
-    var offset by mutableStateOf(0f)
-    var target by mutableStateOf(0)
-    var edge by mutableStateOf(0)
+    var offset by mutableFloatStateOf(0f)
+    var target by mutableIntStateOf(0)
+    var edge by mutableIntStateOf(0)
 
     fun translation(scroll: Int): Float = offset + (scroll - startScroll)
 

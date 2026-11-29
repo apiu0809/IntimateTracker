@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.PhotoEntity
 import com.mysecret.intimatetracker.data.db.RecordEntity
+import com.mysecret.intimatetracker.data.repo.PhotoRepository
+import com.mysecret.intimatetracker.data.repo.RecordRepository
 import com.mysecret.intimatetracker.domain.withDeletedMarker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -29,6 +31,8 @@ data class RecordDetail(
 class RecordDetailViewModel @Inject constructor(
     private val db: AppDatabase,
     @ApplicationContext private val context: android.content.Context,
+    private val records: RecordRepository,
+    private val photos: PhotoRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -59,18 +63,17 @@ class RecordDetailViewModel @Inject constructor(
         }
     }
 
-    /** 删除单张照片：软删数据库行 + 删除本地文件，然后刷新详情。 */
+    /** 删除单张照片：软删数据库行 + 删除本地文件 + 触发备份，然后刷新详情。 */
     fun deletePhoto(photo: PhotoEntity) {
         viewModelScope.launch {
-            db.photoDao().softDelete(photo.id, System.currentTimeMillis())
-            runCatching { java.io.File(context.filesDir, photo.relPath).delete() }
+            photos.delete(photo)
             load()
         }
     }
 
     fun delete(onDone: () -> Unit) {
         viewModelScope.launch {
-            db.recordDao().softDelete(recordId, System.currentTimeMillis())
+            records.delete(recordId, context.filesDir)
             onDone()
         }
     }

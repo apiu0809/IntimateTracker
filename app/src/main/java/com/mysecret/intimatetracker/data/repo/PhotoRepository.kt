@@ -3,7 +3,9 @@ package com.mysecret.intimatetracker.data.repo
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.Uri
+import androidx.exifinterface.media.ExifInterface
 import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.PhotoEntity
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
@@ -73,8 +75,11 @@ class PhotoRepository @Inject constructor(
         while (max(bounds.outWidth, bounds.outHeight) / sample > MAX_EDGE) sample *= 2
 
         val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sample }
-        val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOptions) }
+        val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOptions) }
             ?: error("无法解码图片")
+        // 相册里很多照片的像素是横的，方向写在 EXIF 里；重新编码会丢 EXIF，必须先把像素转正。
+        val bitmap = applyExifOrientation(uri, decoded)
+        if (bitmap !== decoded) decoded.recycle()
 
         val scaled = scaleDown(bitmap)
         val width = scaled.width
@@ -103,8 +108,10 @@ class PhotoRepository @Inject constructor(
         var sample = 1
         while (min(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
             ?: error("无法解码图片")
+        val bitmap = applyExifOrientation(uri, decoded)
+        if (bitmap !== decoded) decoded.recycle()
 
         val side = min(bitmap.width, bitmap.height)
         val left = (bitmap.width - side) / 2
@@ -130,6 +137,44 @@ class PhotoRepository @Inject constructor(
             (bitmap.height * ratio).toInt().coerceAtLeast(1),
             true,
         )
+    }
+
+    /**
+     * 按 EXIF 方向把像素转正。
+     *
+     * 保存前会重新编码成 JPEG，EXIF 不会跟着走；如果不先转正，竖拍照片会永久横躺。
+     * 读不到 EXIF 时原样返回，不让方向信息成为导入失败的理由。
+     */
+    private fun applyExifOrientation(uri: Uri, bitmap: Bitmap): Bitmap {
+        val orientation = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                ExifInterface(input).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+            }
+        }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+            else -> return bitmap
+        }
+        return runCatching {
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        }.getOrDefault(bitmap)
     }
 
     private data class PhotoFile(val relPath: String, val width: Int, val height: Int, val size: Long)

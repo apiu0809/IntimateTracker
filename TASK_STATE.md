@@ -10,7 +10,8 @@
   - **v1.14.0**：主动方新增「自然发生」；内置 12 姿势、地点精简为 16；移除姿势强度（DB v5）。
   - **v1.13.0**：筛选口径统一为「一个人 = 没有伴侣」；统计新增一个人范围；移除节奏卡「排除只有自慰」。
   - **v1.12.x**：记录时间精确到时分（日期+时间合并弹窗）；时分滚轮惯性/循环/3D。
-- v1.14 清理：删除已无 UI 入口的模板仓库与模板用例、28 个未引用字符串、废弃的自动同步分析稿/一次性发布脚本/图标候选与构建日志。当前 JVM 单测 121 项、仪器测试 88 项。
+- v1.14 清理：删除已无 UI 入口的模板仓库与模板用例、28 个未引用字符串、废弃的自动同步分析稿/一次性发布脚本/图标候选与构建日志。当前 JVM 单测 121 项、仪器测试 90 项。
+- 本轮修复：照片/头像按 EXIF 转正；删除记录时清理照片行与文件并触发备份，删除单张照片也触发备份；应用锁开关运行时同步 `FLAG_SECURE`；WebDAV 设置不再写入明文密码残留；统计小数固定 Locale；补充 `dataExtractionRules`。
 
 ## 2. 不要破坏的不变量
 
@@ -48,7 +49,7 @@ $env:JAVA_HOME = "E:\Program Files\Android\Android Studio\jbr"   # JDK 21
 .\gradlew.bat assembleDebug --console=plain
 .\gradlew.bat lintDebug --console=plain
 
-# 仪器测试（88 项，需设备/模拟器）
+# 仪器测试（90 项，需设备/模拟器）
 .\gradlew.bat connectedDebugAndroidTest --console=plain
 
 # 模拟器（可选）

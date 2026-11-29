@@ -201,6 +201,26 @@ class RecordRepositoryTest {
     }
 
     @Test
+    fun delete_soft_deletes_record_and_its_photos() = runBlocking {
+        val id = repository.save(RecordDraft(timestamp = base, partnerIds = listOf("p1")))
+        val now = 1_700_000_000_000L
+        db.photoDao().insert(
+            PhotoEntity(
+                id = "ph1",
+                recordId = id,
+                relPath = "images/2024/01/ph1.jpg",
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+
+        repository.delete(id)
+
+        assertNull("记录应软删", db.recordDao().find(id))
+        assertTrue("照片行也应一起软删", db.photoDao().byRecord(id).isEmpty())
+    }
+
+    @Test
     fun rhythm_reports_days_since_longest_gap_and_needs_three_samples() = runBlocking {
         val now = (base / day) * day + 12 * 3_600_000L
         repository.save(RecordDraft(timestamp = now - 2 * day))

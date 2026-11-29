@@ -1,5 +1,9 @@
 package com.mysecret.intimatetracker.ui.lock
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.Image
@@ -23,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,7 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mysecret.intimatetracker.R
@@ -54,12 +59,17 @@ class AppLockViewModel @Inject constructor(
     var enabled by mutableStateOf(false)
         private set
 
+    /** 首次从设置表读完之前不要动 FLAG_SECURE，避免启动瞬间把已开启的保护清掉。 */
+    var ready by mutableStateOf(false)
+        private set
+
     var unlocked by mutableStateOf(false)
         private set
 
     init {
         viewModelScope.launch {
             enabled = settings.get(KEY_ENABLED) == "true"
+            ready = true
         }
     }
 
@@ -86,11 +96,29 @@ fun AppLockGate(
     content: @Composable () -> Unit,
     viewModel: AppLockViewModel = hiltViewModel(),
 ) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    // 应用锁开关是运行时可切的；FLAG_SECURE 必须跟着变，否则刚开启时仍能被截屏/进最近任务预览。
+    LaunchedEffect(viewModel.ready, viewModel.enabled, activity) {
+        if (!viewModel.ready) return@LaunchedEffect
+        val window = activity?.window ?: return@LaunchedEffect
+        if (viewModel.enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
     when {
         !viewModel.enabled -> content()
         viewModel.unlocked -> content()
         else -> LockScreen(onUnlock = viewModel::markUnlocked)
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
