@@ -471,8 +471,8 @@ private fun WheelColumn(
     repeatable: Boolean = false,
 ) {
     // 3D 透视下外侧两格被压扁，一屏三格已经有滚轮的纵深感，弹窗也能矮一截。
-    val rows = 3
-    val itemHeight = 38.dp
+    val rows = 5
+    val itemHeight = 34.dp
     val itemHeightPx = with(LocalDensity.current) { itemHeight.toPx() }
     val selectedIndex = values.indexOf(selected).coerceAtLeast(0)
     val count = if (repeatable) Int.MAX_VALUE else values.size
@@ -561,7 +561,7 @@ private fun WheelItem(
             style = MaterialTheme.typography.titleLarge,
             color = base,
             modifier = Modifier.graphicsLayer {
-                alpha = 0.40f + 0.60f * highlightOf(listState, index)
+                alpha = 0.35f + 0.65f * highlightOf(listState, index)
             },
         )
         Text(
@@ -600,9 +600,9 @@ private fun centeredIndex(state: LazyListState): Int? {
 }
 
 /** 每行倾斜角度：越大圆柱越「弯」，三行布局下 26° 左右比较接近 iOS。 */
-private val ANGLE_PER_ROW_RAD = (45f * PI / 180.0).toFloat()
+private val ANGLE_PER_ROW_RAD = (24f * PI / 180.0).toFloat()
 private const val CAMERA_DISTANCE_FACTOR = 5f
-private const val RADIUS_ROWS = 3.5f
+private const val RADIUS_ROWS = 2.5f
 private const val FIRST_YEAR = 1900
 private const val LAST_YEAR = 2100
 private val MONTH_COUNT = (LAST_YEAR - FIRST_YEAR + 1) * 12
