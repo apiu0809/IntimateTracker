@@ -4,9 +4,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import kotlin.math.absoluteValue
 
-/** 日历中每个伴侣对应的环色（与筛选面板的色块一致）。 */
+/**
+ * 日历筛选的伴侣色板。
+ *
+ * 颜色不再按 id 哈希分配，而是由 `CalendarFilter` 在勾选时分配槽位（= 勾选顺序）后到这里取色：
+ * 同一个槽位在深色 / 浅色主题下分别取 [palette] / [lightPalette] 的同一档。
+ * 色板容量就是筛选上限——5 色 ⇒ 最多同时选 5 项。
+ */
 object PartnerColors {
 
     /** 深色主题下的亮色板。 */
@@ -27,14 +32,8 @@ object PartnerColors {
         Color(0xFF1E6A61),
     )
 
-    val solo: Color = Color(0xFF4A5568)
-    val soloLight: Color = Color(0xFF3A4453)
-
-    fun forPartner(id: String?, lightTheme: Boolean = false): Color {
-        if (id == null) return if (lightTheme) soloLight else solo
-        val list = if (lightTheme) lightPalette else palette
-        return list[id.hashCode().absoluteValue % list.size]
-    }
+    /** 当前主题下槽位 → 颜色；两套色板槽位一一对应。 */
+    fun paletteFor(lightTheme: Boolean): List<Color> = if (lightTheme) lightPalette else palette
 
     /** 当前是否浅色主题（以背景亮度判断，避免额外传参）。 */
     @Composable

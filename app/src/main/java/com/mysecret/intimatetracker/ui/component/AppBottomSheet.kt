@@ -35,6 +35,7 @@ fun AppBottomSheet(
     onDismiss: () -> Unit,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    actionEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheetState = rememberBottomSheetState(
@@ -73,7 +74,7 @@ fun AppBottomSheet(
                     modifier = Modifier.weight(1f),
                 )
                 if (actionLabel != null && onAction != null) {
-                    TextButton(onClick = onAction) {
+                    TextButton(onClick = onAction, enabled = actionEnabled) {
                         Text(actionLabel)
                     }
                 }

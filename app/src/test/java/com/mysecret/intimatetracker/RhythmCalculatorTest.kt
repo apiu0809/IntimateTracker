@@ -192,7 +192,7 @@ class RhythmCalculatorTest {
             entry(at(3), partner = "p2", types = listOf("阴道性交")),
             entry(at(7), types = listOf("自慰")),
         )
-        val onlyP1 = CalendarFilter(partnerIds = setOf("p1"))
+        val onlyP1 = CalendarFilter().togglePartner("p1")
 
         val stats = RhythmCalculator.compute(entries.filter { onlyP1.matches(it) }, RhythmSettings(), now, zone)
 
@@ -208,7 +208,7 @@ class RhythmCalculatorTest {
             entry(at(3), partner = "p2"),
             entry(at(7), types = listOf("自慰")),
         )
-        val onlyP2 = CalendarFilter(partnerIds = setOf("p2"))
+        val onlyP2 = CalendarFilter().togglePartner("p2")
         val stats = RhythmCalculator.compute(entries.filter { onlyP2.matches(it) }, RhythmSettings(), now, zone)
 
         assertEquals(3, stats.daysSinceLast)
@@ -223,7 +223,7 @@ class RhythmCalculatorTest {
             entry(at(7), types = listOf("口交")), // 一个人，类型不是自慰
             entry(at(20)), // 一个人，没选类型
         )
-        val onlySolo = CalendarFilter(onlySolo = true)
+        val onlySolo = CalendarFilter().toggleSolo()
         val stats = RhythmCalculator.compute(entries.filter { onlySolo.matches(it) }, RhythmSettings(), now, zone)
 
         assertEquals(7, stats.daysSinceLast)

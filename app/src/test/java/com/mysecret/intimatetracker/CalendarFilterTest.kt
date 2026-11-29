@@ -9,6 +9,14 @@ import org.junit.Test
 
 class CalendarFilterTest {
 
+    /** 按「先选一个人、再按顺序选伴侣」构造筛选，和界面上的勾选顺序一致。 */
+    private fun filterOf(vararg partnerIds: String, solo: Boolean = false): CalendarFilter {
+        var filter = CalendarFilter()
+        if (solo) filter = filter.toggleSolo()
+        partnerIds.forEach { filter = filter.togglePartner(it) }
+        return filter
+    }
+
     private fun entry(
         id: String = "r1",
         partner: String? = null,
@@ -28,7 +36,7 @@ class CalendarFilterTest {
 
     @Test
     fun `partner filter matches selected partner only`() {
-        val filter = CalendarFilter(partnerIds = setOf("p1"))
+        val filter = filterOf("p1")
 
         assertTrue(filter.matches(entry(partner = "p1")))
         assertFalse(filter.matches(entry(partner = "p2")))
@@ -38,7 +46,7 @@ class CalendarFilterTest {
 
     @Test
     fun `solo filter matches any record without a partner`() {
-        val filter = CalendarFilter(onlySolo = true)
+        val filter = filterOf(solo = true)
 
         assertTrue("没选类型也是一个人", filter.matches(entry()))
         assertTrue("类型是口交也是一个人", filter.matches(entry(types = listOf("口交"))))
@@ -47,7 +55,7 @@ class CalendarFilterTest {
 
     @Test
     fun `solo filter ignores the masturbation type when a partner is linked`() {
-        val filter = CalendarFilter(onlySolo = true)
+        val filter = filterOf(solo = true)
 
         assertFalse(
             "有伴侣就不是一个人，哪怕类型里勾了自慰",
@@ -57,14 +65,14 @@ class CalendarFilterTest {
 
     @Test
     fun `solo filter is independent of deleted type names`() {
-        val filter = CalendarFilter(onlySolo = true)
+        val filter = filterOf(solo = true)
 
         assertTrue("类型被删/改名不影响一个人筛选", filter.matches(entry(types = listOf("自定义类型（已删除）"))))
     }
 
     @Test
     fun `partner and solo filters are combined with or`() {
-        val filter = CalendarFilter(partnerIds = setOf("p1"), onlySolo = true)
+        val filter = filterOf("p1", solo = true)
 
         assertEquals(2, filter.activeCount)
         assertTrue(filter.matches(entry(partner = "p1")))

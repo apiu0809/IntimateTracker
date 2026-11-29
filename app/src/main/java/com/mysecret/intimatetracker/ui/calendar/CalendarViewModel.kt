@@ -16,6 +16,7 @@ import com.mysecret.intimatetracker.data.repo.RhythmStats
 import com.mysecret.intimatetracker.domain.RecordIcons
 import com.mysecret.intimatetracker.domain.RhythmSettings
 import com.mysecret.intimatetracker.domain.matchesWho
+import com.mysecret.intimatetracker.ui.theme.PartnerColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,23 +37,54 @@ import javax.inject.Inject
  *
  * 「一个人」只看有没有伴侣关联（[matchesWho]），不看类型名——没选伴侣就是一个人，
  * 一个人就是自慰，即使类型里什么都没选。
+ *
+ * 颜色按「勾选顺序」分配：勾选时占一个色板槽位，取消只释放自己那一格，
+ * 其它已选条件的颜色永远不动（重新勾选拿当前空闲的槽，不会恢复旧颜色）。
+ * 色板只有 5 色 ⇒ 最多同时选 5 项（「一个人」也占一格），选满后其余选项置灰。
  */
 data class CalendarFilter(
-    val partnerIds: Set<String> = emptySet(),
-    val onlySolo: Boolean = false,
+    /** 伴侣 id → 色板槽位（0..4）。 */
+    val partnerSlots: Map<String, Int> = emptyMap(),
+    /** 「一个人」占的槽位；null 表示未选。 */
+    val soloSlot: Int? = null,
 ) {
-    val activeCount: Int get() = partnerIds.size + (if (onlySolo) 1 else 0)
+    /** 已选伴侣（筛选口径用，顺序不参与判断）。 */
+    val partnerIds: Set<String> get() = partnerSlots.keys
+    val onlySolo: Boolean get() = soloSlot != null
+    val activeCount: Int get() = partnerSlots.size + (if (onlySolo) 1 else 0)
     val isActive: Boolean get() = activeCount > 0
+
+    /** 色板用满，未选中的选项要置灰。 */
+    val isFull: Boolean get() = activeCount >= PartnerColors.palette.size
 
     fun matches(entry: CalendarEntry): Boolean =
         matchesWho(partnerIds, onlySolo, entry.partnerIdList)
+
+    /** 勾选：拿当前最小空闲槽位；取消：只释放自己这一格。 */
+    fun togglePartner(partnerId: String): CalendarFilter = when {
+        partnerId in partnerSlots -> copy(partnerSlots = partnerSlots - partnerId)
+        isFull -> this
+        else -> copy(partnerSlots = partnerSlots + (partnerId to nextFreeSlot()))
+    }
+
+    fun toggleSolo(): CalendarFilter = when {
+        soloSlot != null -> copy(soloSlot = null)
+        isFull -> this
+        else -> copy(soloSlot = nextFreeSlot())
+    }
+
+    /** 最小的空闲槽位；[isFull] 为 true 时调用方不会走到这里。 */
+    private fun nextFreeSlot(): Int {
+        val used = partnerSlots.values + listOfNotNull(soloSlot)
+        return (0 until PartnerColors.palette.size).first { it !in used }
+    }
 }
 
 data class DayStyle(
     val icons: List<String>,
     /** 当天有命中的「一个人」记录。 */
     val solo: Boolean,
-    /** 当天命中的伴侣 id（去重），用于按筛选面板顺序取环色。 */
+    /** 当天命中的伴侣 id（去重），用于按槽位（= 勾选顺序）取环色。 */
     val partnerIds: List<String>,
 )
 
@@ -129,8 +161,10 @@ class CalendarViewModel @Inject constructor(
         viewModelScope.launch {
             partners.collect { list ->
                 val availableIds = list.mapTo(HashSet()) { it.id }
-                val kept = filter.partnerIds.filterTo(LinkedHashSet()) { it in availableIds }
-                if (kept.size != filter.partnerIds.size) applyFilter(filter.copy(partnerIds = kept))
+                val keptSlots = filter.partnerSlots.filterKeys { it in availableIds }
+                if (keptSlots.size != filter.partnerSlots.size) {
+                    applyFilter(filter.copy(partnerSlots = keptSlots))
+                }
             }
         }
         viewModelScope.launch {
@@ -176,12 +210,9 @@ class CalendarViewModel @Inject constructor(
 
     fun clearFilter() = applyFilter(CalendarFilter())
 
-    fun togglePartner(id: String) {
-        val next = if (id in filter.partnerIds) filter.partnerIds - id else filter.partnerIds + id
-        applyFilter(filter.copy(partnerIds = next))
-    }
+    fun togglePartner(id: String) = applyFilter(filter.togglePartner(id))
 
-    fun toggleOnlySolo() = applyFilter(filter.copy(onlySolo = !filter.onlySolo))
+    fun toggleOnlySolo() = applyFilter(filter.toggleSolo())
 
     fun saveRhythmSettings(next: RhythmSettings) {
         rhythmSettings = next
