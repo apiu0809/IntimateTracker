@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mysecret.intimatetracker.data.repo.ClearOutcome
 import com.mysecret.intimatetracker.data.repo.ExportManager
 import com.mysecret.intimatetracker.data.UpdateChecker
 import com.mysecret.intimatetracker.data.UpdateInfo
@@ -54,8 +55,10 @@ class MoreViewModel @Inject constructor(
         if (busy) return
         busy = true
         viewModelScope.launch {
-            message = runCatching { exportManager.clearAll() }
-                .fold(onSuccess = { "已清空所有数据" }, onFailure = { "清空失败：${it.message}" })
+            message = when (val outcome = exportManager.clearAll()) {
+                ClearOutcome.Cleared -> "已清空所有数据"
+                is ClearOutcome.Failed -> "清空失败：${outcome.message}"
+            }
             busy = false
         }
     }

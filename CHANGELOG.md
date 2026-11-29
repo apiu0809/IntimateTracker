@@ -5,6 +5,21 @@
 > 本文件同时是应用内「更新日志」的数据源（构建时复制进 APK assets），也是 Release notes 的唯一来源。
 > 只追加、不改写已发布的历史；日常开发无需通读，发版时新增本节即可。重大版本摘要见 [`docs/HISTORY.md`](docs/HISTORY.md)。
 
+## [1.15.3] - 2026-11-30
+
+### 修复
+
+- **修复「清空所有数据」闪退**：v1.15.2 点「关于 → 清空所有数据」会抛 `SQLiteException: no such table: room_table_modification_log` 并崩溃。根因是 Room 2.8 的 `clearAllTables()` 删数据前会先往失效追踪表插一条记录，而那张表默认是「每个 SQLite 连接各一份」的 TEMP 表；系统 SQLite 驱动下这条 INSERT 可能落到没有该表的连接上。清空不再调用 `clearAllTables()`，改为从 `sqlite_master` 动态取业务表、单事务删光（`defer_foreign_keys` 把外键检查推到 commit）、重置自增计数并 `VACUUM`，不再依赖 Room 内部实现
+- 清空失败不再变成崩溃：`ExportManager.clearAll()` 返回结果，界面提示「清空失败：原因」
+- **修复「恢复后进历史」闪退**：真机从云端快照恢复后点「历史」会抛 `SQLiteException: no such table: room_table_modification_log`，失败 SQL 是 `INSERT OR IGNORE INTO room_table_modification_log VALUES(2, 0)`。根因与上一条同源：Room 2.8 默认用「每条 SQLite 连接一份」的 TEMP 失效追踪表和 TEMP 触发器；系统 SQLite 驱动 + WAL 下，恢复流程走 `openHelper.writableDatabase` 后，`syncTriggers` 的 INSERT 会落到没有该表的连接。现在 `DatabaseModule` 用 `setInMemoryTrackingMode(false)` 把追踪表落盘，所有连接都能看到；主库会按需多出 `room_table_modification_log` 与一整套 `room_table_modification_trigger_*`，属于 Room 内部 schema，不参与备份/恢复的表替换
+
+### 验证
+
+- JVM 单测 125 项全绿
+- 新增仪器测试 `ClearAllDataTest`（Pixel_10_Pro / Android 17）：塞入伴侣 / 记录 / 关联 / 照片 / 设置 / 字典后连续清空两次，逐表断言计数为 0
+- `assembleDebug` / `assembleRelease` 通过；release 包 `versionCode 70`
+- 真机（24129PN74C / Android 17）复现并验证恢复崩溃：修复前恢复含 2 条记录的快照后进历史必崩；修复后同一路径正常，库内确认持久化 `room_table_modification_log` + 36 个触发器
+
 ## [1.15.2] - 2026-11-30
 
 ### 变更

@@ -1,18 +1,18 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照：2026-11-30 · **v1.15.2**（versionCode 69，DB v6）
+> 快照：2026-11-30 · **v1.15.3**（versionCode 70，DB v6）
 > 用途：接手/继续开发时的最短上下文。先读 [`README.md`](README.md) 与 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，本文件只记「现在在哪、怎么验、还有什么坑」。
 
 ## 1. 当前状态
 
 - 功能完整可发布：日历、记录（日期+时分）、历史、统计、伴侣、字典、备份/恢复、应用锁、主题、导出。
 - 最近四个版本：
+  - **v1.15.3**：修复「清空所有数据」崩溃（不再用 Room 的 `clearAllTables()`，改为自删表）；清空失败只提示不闪退。
   - **v1.15.2**：日历筛选改成 5 色槽位 + 最多选 5 项（按勾选顺序上色、取消不重排、选满置灰），选项改圆角矩形 + 左缘色条。
   - **v1.15.1**：关闭 R8 混淆，保留裁剪/优化/资源压缩；崩溃堆栈可读，APK 3.52MB → 3.59MB。
   - **v1.15.0**：DB v6 清理遗留 schema（`template` / `sync_meta` / `is_hidden` / `partner_orgasm_count`）；相册支持同一套筛选；修复照片方向、删除清理、应用锁截屏保护等。
-  - **v1.14.0**：主动方新增「自然发生」；内置 12 姿势、地点精简为 16；移除姿势强度。
 - v1.14 清理：删除已无 UI 入口的模板仓库与模板用例、28 个未引用字符串、废弃的自动同步分析稿/一次性发布脚本/图标候选与构建日志。当前 JVM 单测 125 项、仪器测试 92 项。
-- 本轮修复：照片/头像按 EXIF 转正；删除记录时清理照片行与文件并触发备份，删除单张照片也触发备份；应用锁开关运行时同步 `FLAG_SECURE`；WebDAV 设置不再写入明文密码残留；统计小数固定 Locale；补充 `dataExtractionRules`；日历筛选改为 5 色槽位 + 最多选 5 项（按勾选顺序上色，取消不重排）。
+- 本轮修复：照片/头像按 EXIF 转正；删除记录时清理照片行与文件并触发备份，删除单张照片也触发备份；应用锁开关运行时同步 `FLAG_SECURE`；WebDAV 设置不再写入明文密码残留；统计小数固定 Locale；补充 `dataExtractionRules`；日历筛选改为 5 色槽位 + 最多选 5 项（按勾选顺序上色，取消不重排）；「清空所有数据」不再调用 `Room.clearAllTables()`（见 §5 风险）；恢复后进历史不再因 Room 失效追踪表崩溃（见 §5 风险）。
 
 ## 2. 不要破坏的不变量
 
@@ -43,14 +43,14 @@
 ```powershell
 $env:JAVA_HOME = "E:\Program Files\Android\Android Studio\jbr"   # JDK 21
 
-# JVM 单测（121 项）
+# JVM 单测（125 项）
 .\gradlew.bat testDebugUnitTest --console=plain
 
 # 构建
 .\gradlew.bat assembleDebug --console=plain
 .\gradlew.bat lintDebug --console=plain
 
-# 仪器测试（92 项，需设备/模拟器）
+# 仪器测试（93 项，需设备/模拟器）
 .\gradlew.bat connectedDebugAndroidTest --console=plain
 
 # 模拟器（可选）
@@ -71,6 +71,8 @@ Start-Process "$sdk\emulator\emulator.exe" -ArgumentList "-avd","Pixel_10_Pro","
 | 真机 | 已装 release 签名包时，debug 测试包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`；别为跑测试卸载真机应用（会清数据） |
 | 模拟器 | 需要 `-PwithX86` 才产出 x86_64 包 |
 | 数据 | `pm clear` 会清掉 `SecureStore` 里的 WebDAV 密码；恢复后需重填密码 |
+| Room | **不要用 `RoomDatabase.clearAllTables()`**：Room 2.8 的 `performClear` 会先冲 `room_table_modification_log`（默认是每个连接一份的 TEMP 型内存表）写记录，系统 SQLite 驱动下可能落到没有该表的连接上抛 `no such table`（v1.15.2 真机「清空所有数据」崩溃）。清空走 `ExportManager.clearAll()` 的自删表实现 |
+| Room | **失效追踪表必须落盘**：`DatabaseModule` 的 `setInMemoryTrackingMode(false)` 不要删。默认的 TEMP 表 + TEMP 触发器只存在于初始化它的那条 SQLite 连接；系统 SQLite 驱动 + WAL 下，恢复流程走 `openHelper.writableDatabase` 后，`syncTriggers` 的 `INSERT ... VALUES(2, 0)` 可能落到没有该表的连接，抛 `no such table: room_table_modification_log`（v1.15.3 真机「恢复后进历史」崩溃）。落盘后主库会多出 `room_table_modification_log` 与一整套 `room_table_modification_trigger_*`，属于预期 schema |
 | 迁移 | 只做正向 v1→v6；旧版本 App 打不开新 schema，发版说明需提示不要降级 |
 | 备份 | 加密口令丢失 = 无法恢复；旧备份布局（`IntimateTracker/current.zip`、`history/*`）不再读取 |
 | 测试 | 生物识别成功路径无 instrumentation 覆盖，需真机手测 |
@@ -86,6 +88,8 @@ Start-Process "$sdk\emulator\emulator.exe" -ArgumentList "-avd","Pixel_10_Pro","
 - [x] DB v6 已删除 `template` / `sync_meta` / `is_hidden` / `partner_orgasm_count`，见 v5→v6 迁移与 `MigrationTest`。
 - [x] 真机覆盖安装 v1.15.0 / v1.15.1（v1.13 → v6）：版本号 67/68 启动正常，导出库 `PRAGMA user_version=6`，原有数据行保留。
 - [x] v1.15.2 在模拟器 Pixel_10_Pro（Android 17）验证：release 包冷启动正常，筛选面板「未选 / 3 选 / 5 选置灰 / 取消一项」四种状态与月历环色见 `evidence/calendar-filter/selection-order-colours.png`。
+- [ ] v1.15.3 真机覆盖安装后点一次「清空所有数据」复验（模拟器已过 `ClearAllDataTest`，真机崩溃原因依赖设备连接状态，必须真机复验）。
+- [x] v1.15.3 真机（24129PN74C / Android 17）验证恢复崩溃：用本地快照走 `restorePackage`（与云端恢复同一条路径，含 2 条记录）→ 进历史；修复前必现 `no such table: room_table_modification_log`，`setInMemoryTrackingMode(false)` 后正常，库内出现持久化追踪表 + 36 个触发器。
 
 ## 7. 文档维护
 

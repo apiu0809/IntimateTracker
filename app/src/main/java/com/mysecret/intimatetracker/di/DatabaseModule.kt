@@ -1,6 +1,7 @@
 package com.mysecret.intimatetracker.di
 
 import android.content.Context
+import androidx.room.ExperimentalRoomApi
 import androidx.room.Room
 import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.LocationDao
@@ -31,9 +32,16 @@ object DatabaseModule {
 
     @Provides
     @Singleton
+    @OptIn(ExperimentalRoomApi::class)
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME)
             .addMigrations(*Migrations.ALL)
+            // Room 2.8 默认把失效追踪表 room_table_modification_log 建成每条 SQLite 连接
+            // 一份的 TEMP 表（TEMP 触发器也一样）。本项目用系统 SQLite 驱动 + WAL，框架的
+            // SQLiteDatabase 会在线程间复用/切换底层连接：恢复流程走 openHelper.writableDatabase
+            // 后，syncTriggers 里第一条 INSERT 可能落到没有该 TEMP 表的连接上，抛
+            // no such table: room_table_modification_log。改成落盘的普通表，所有连接都能看到。
+            .setInMemoryTrackingMode(false)
             .build()
 
     @Provides

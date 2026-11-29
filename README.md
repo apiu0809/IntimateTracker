@@ -6,7 +6,7 @@
 
 ## 当前版本
 
-**v1.15.2**（versionCode 69，数据库 v6，2026-11-30）。
+**v1.15.3**（versionCode 70，数据库 v6，2026-11-30）。
 
 文档按用途拆开，日常开发只需要前 3 行：
 
@@ -64,8 +64,8 @@
 ```powershell
 $env:JAVA_HOME = "E:\Program Files\Android\Android Studio\jbr"   # JDK 21
 .\gradlew.bat assembleDebug
-.\gradlew.bat testDebugUnitTest          # JVM 单测（v1.15.2：125 项）
-.\gradlew.bat connectedDebugAndroidTest  # 仪器测试（需模拟器/真机；v1.15.2：92 项）
+.\gradlew.bat testDebugUnitTest          # JVM 单测（v1.15.3：125 项）
+.\gradlew.bat connectedDebugAndroidTest  # 仪器测试（需模拟器/真机；v1.15.3：93 项）
 .\gradlew.bat assembleRelease            # 签名包，见下
 ```
 
@@ -87,7 +87,7 @@ keyPassword=******
 ## 发布 Release
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version v1.15.2
+powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version v1.15.3
 ```
 
 脚本会从 `CHANGELOG.md` 提取对应小节生成 notes，创建或更新 Release，并上传 `releases/IntimateTracker-vX.Y.Z-arm64-v8a.apk`。加 `-Draft` 建草稿，加 `-SkipAsset` 只改说明。
