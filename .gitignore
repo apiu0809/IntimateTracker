@@ -22,6 +22,9 @@ captures/
 *.keystore
 keystore.properties
 
+# 本机发布产物（APK / mapping 等都不入库）
+releases/
+
 # 本机临时
 .tmp_probe/
 .tmp_shots/

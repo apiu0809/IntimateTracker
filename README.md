@@ -6,7 +6,7 @@
 
 ## 当前版本
 
-**v1.15.0**（versionCode 67，数据库 v6，2026-11-30）。
+**v1.15.1**（versionCode 68，数据库 v6，2026-11-30）。
 
 文档按用途拆开，日常开发只需要前 3 行：
 
@@ -64,8 +64,8 @@
 ```powershell
 $env:JAVA_HOME = "E:\Program Files\Android\Android Studio\jbr"   # JDK 21
 .\gradlew.bat assembleDebug
-.\gradlew.bat testDebugUnitTest          # JVM 单测（v1.15.0：121 项）
-.\gradlew.bat connectedDebugAndroidTest  # 仪器测试（需模拟器/真机；v1.15.0：92 项）
+.\gradlew.bat testDebugUnitTest          # JVM 单测（v1.15.1：121 项）
+.\gradlew.bat connectedDebugAndroidTest  # 仪器测试（需模拟器/真机；v1.15.1：92 项）
 .\gradlew.bat assembleRelease            # 签名包，见下
 ```
 
@@ -87,7 +87,7 @@ keyPassword=******
 ## 发布 Release
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version v1.15.0
+powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version v1.15.1
 ```
 
 脚本会从 `CHANGELOG.md` 提取对应小节生成 notes，创建或更新 Release，并上传 `releases/IntimateTracker-vX.Y.Z-arm64-v8a.apk`。加 `-Draft` 建草稿，加 `-SkipAsset` 只改说明。
@@ -136,7 +136,7 @@ powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version v1.1
 
 ## 已知限制
 
-- 仅提供 `arm64-v8a`（调试可用 `-PwithX86` 额外出 x86_64 包）；release 已开启 R8 + resource shrink（APK 约 3.5MB）
+- 仅提供 `arm64-v8a`（调试可用 `-PwithX86` 额外出 x86_64 包）；release 已开启 R8 代码/资源裁剪，但关闭混淆（APK 3.59MB，崩溃堆栈可读）
 - 升级迁移只保留正向路径（v1 → v5，见 `Migrations.kt`），不支持降级；旧备份布局不再读取
 - 备份是单设备语义，不做多设备合并/冲突解决
 - 导出到系统下载目录要求 Android 10+

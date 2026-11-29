@@ -1,3 +1,6 @@
+# 开源项目：保留可读的崩溃堆栈，只做裁剪 / 优化 / 资源压缩。
+-dontobfuscate
+
 # WorkManager instantiates workers by class name at runtime.
 -keep class * extends androidx.work.ListenableWorker {
     <init>(...);
