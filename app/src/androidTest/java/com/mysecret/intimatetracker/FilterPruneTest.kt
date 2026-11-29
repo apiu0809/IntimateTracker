@@ -79,6 +79,9 @@ class FilterPruneTest {
     @Test
     fun calendar_filter_keeps_deleted_partner_selectable() {
         val vm = track(CalendarViewModel(recordRepository, settingsRepository, partnerRepository))
+        // 先等伴侣列表真正加载：筛选面板的 chip 在列表出来之前点不到，
+        // 这里若抢在首帧空列表前 toggle，会被 ViewModel 的初始空列表误清掉。
+        awaitUntil("伴侣列表未加载") { vm.partners.value.any { it.id == "p1" } }
         vm.togglePartner("p1")
         assertEquals(setOf("p1"), vm.filter.partnerIds)
 
@@ -94,6 +97,7 @@ class FilterPruneTest {
     @Test
     fun history_filter_keeps_archived_partner_selectable() {
         val vm = track(HistoryViewModel(recordRepository, photoRepository, partnerRepository))
+        awaitUntil("伴侣列表未加载") { vm.partners.value.any { it.id == "p1" } }
         vm.togglePartner("p1")
         assertEquals(setOf("p1"), vm.filter.partnerIds)
 
@@ -108,6 +112,7 @@ class FilterPruneTest {
     @Test
     fun calendar_filter_drops_purged_partner() {
         val vm = track(CalendarViewModel(recordRepository, settingsRepository, partnerRepository))
+        awaitUntil("伴侣列表未加载") { vm.partners.value.any { it.id == "p1" } }
         vm.togglePartner("p1")
 
         runBlocking {
