@@ -321,6 +321,17 @@ S4 已交付：WebDAV v2 同步（客户端/合并/设置页/测试）、应用�
   - 真机端到端（本地 WebDAV，模拟 MOVE 覆盖返回 409、另起无 ETag 服务）：明文备份→新增记录→历史快照恢复（2→1）；加密备份（`ITB1`）→`pm clear`→同口令恢复成功且保持加密；无 ETag 服务备份→恢复（2→1）；空密码 WebDAV 可列出并恢复（截图 `evidence/v1.11-e2e-*.webp`）
 - 文档：`docs/备份重构-实现说明.md`（设计、流程、安全、取舍、手工验收清单）
 
+## 2.21 记录行标题与时刻（2026-11-29）
+
+- 背景：无伴侣记录的标题是写死的「时刻」，既不是时间、也不提供任何信息；全 App 只有日期没有时分，同一天多条记录无法区分先后。
+- 变更：
+  - `RecordRowItem`：标题只回答「和谁」——伴侣名（多人用「、」连接）或「一个人」（`R.string.record_solo_title`）；副标题第一项改为 `HH:mm`，再接时长 / 地点 / 首个类型
+  - 新增 `domain/RecordClock.kt`：`clock()` 展示、`localDate()` / `timeParts()` 取初始值、`atLocal()` 把「本地日期 + 时分」直接合成 timestamp（不再经过 UTC 零点）
+  - 新增 `ui/component/DateTimePickerDialog.kt`：日期与时间合并成一个弹窗——自绘 7 列等宽月历（Material3 `DatePicker` 最小宽度 360dp，在 369dp 窄屏上会裁掉最后一列）+「设置时间」时 / 分 `VerticalPager` 滚轮（一屏 5 条、行高 34dp，甩动最多 3 格/次并逐格轻反馈）；年月直接做标题、点开是年 / 月滚轮弹层；月历用 `HorizontalPager` 左右滑动翻月（无箭头）；每格第二行显示节日 > 除夕 > 节气 > 农历日 / 月名
+  - 新增 `domain/ChineseCalendar.kt`：节气用「寿星公式」+ 个别年份修正（C 值与修正表来自 MIT 的 chinese-days），农历用系统 ICU `ChineseCalendar`
+  - `AddRecordScreen`：标题栏副标题显示「日期 · 时刻」，点整行打开合并弹窗；`RecordDetailScreen` 标题下补时刻
+- 不做旧数据兼容：历史上被日期选择器写成 08:00 的记录不回填、不迁移（按本轮要求不考虑旧版本兼容）
+- 验证：JVM 单测 105 项全绿（`RecordClockTest` 9 项 + `ChineseCalendarTest` 10 项，覆盖 2026 全年 24 个节气与 2026 雨水修正）；模拟器实测 11 / 12 / 1 月的农历、节气、节日均正确（`evidence/s31-datetime-picker.png`、年月弹层 `s31-month-picker.png`）；真机 24129PN74C（369dp 宽）7 列 + 农历行无裁切、滑动翻月与年月弹层正常
 ## 3. 剩余事项（2026-10-24 按代码核对后重写）
 > 旧版本节停留在 S1 阶段。核对后确认已落地、可从待办移除的：S2/S3/S4 全部功能、伴侣头像（导入/中心裁切 512px/更换/移除）、
 > 简化输入（已改为记录表单内 `SimplifiedInputSheet`）、偏好设置、应用锁、WebDAV、导出/清空、Room v2 迁移、应用图标。

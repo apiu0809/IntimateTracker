@@ -59,8 +59,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -72,7 +70,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,9 +90,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.repo.FormField
+import com.mysecret.intimatetracker.domain.RecordClock
 import com.mysecret.intimatetracker.domain.model.Initiator
 import com.mysecret.intimatetracker.domain.model.Protection
 import com.mysecret.intimatetracker.ui.component.AppBottomSheet
+import com.mysecret.intimatetracker.ui.component.DateTimePickerDialog
 import com.mysecret.intimatetracker.ui.component.FormSelectField
 import com.mysecret.intimatetracker.ui.component.FormTextField
 import com.mysecret.intimatetracker.ui.component.MultiChipGroup
@@ -136,13 +135,14 @@ fun AddRecordScreen(
     val toys by viewModel.toys.collectAsStateWithLifecycle()
 
     val unsetLabel = stringResource(R.string.common_unset)
-    var showDatePicker by remember { mutableStateOf(false) }
+    var showMomentPicker by remember { mutableStateOf(false) }
     var showEmojiPicker by remember { mutableStateOf(false) }
 
     ScreenScaffold(
         title = stringResource(if (viewModel.isEditing) R.string.record_edit else R.string.record_new),
-        subtitle = dateFormat.format(Date(form.timestamp)),
-        onSubtitleClick = { showDatePicker = true },
+        // 日期与时刻同一个弹窗里选：点这一行打开月历 + 时 / 分滚轮。
+        subtitle = "${dateFormat.format(Date(form.timestamp))} · ${RecordClock.clock(form.timestamp)}",
+        onSubtitleClick = { showMomentPicker = true },
         onBack = onClose,
         closeIcon = true,
         actions = {
@@ -467,24 +467,18 @@ fun AddRecordScreen(
         )
     }
 
-    if (showDatePicker) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = form.timestamp)
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { millis ->
-                        viewModel.update { it.copy(timestamp = millis) }
-                    }
-                    showDatePicker = false
-                }) { Text(stringResource(R.string.action_confirm)) }
+    if (showMomentPicker) {
+        DateTimePickerDialog(
+            initialTimestamp = form.timestamp,
+            onDismissRequest = { showMomentPicker = false },
+            onConfirm = { date, hour, minute ->
+                // 月历给日期、滚轮给时分，一起写回；秒 / 毫秒清零。
+                viewModel.update {
+                    it.copy(timestamp = RecordClock.atLocal(date, hour, minute))
+                }
+                showMomentPicker = false
             },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text(stringResource(R.string.action_cancel)) }
-            },
-        ) {
-            DatePicker(state = state)
-        }
+        )
     }
 
     viewModel.saveError?.let { message ->

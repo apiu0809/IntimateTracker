@@ -138,6 +138,7 @@
     <string name="record_icon">记录图标</string>
     <string name="record_photo">照片</string>
     <string name="record_date">选择日期</string>
+    <string name="record_time_set">设置时间</string>
     <string name="record_duration">时长</string>
     <string name="record_satisfaction">满意度</string>
     <string name="record_type">类型</string>
@@ -150,6 +151,7 @@
     <string name="record_save_failed">保存失败</string>
     <string name="record_initiator">主动方</string>
     <string name="record_solo">无 / 单人</string>
+    <string name="record_solo_title">一个人</string>
     <string name="record_added">已保存</string>
     <string name="action_confirm">确定</string>
     <string name="common_unset">未设置</string>

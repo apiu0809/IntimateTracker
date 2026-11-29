@@ -37,16 +37,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.db.RecordListRow
+import com.mysecret.intimatetracker.domain.RecordClock
 import com.mysecret.intimatetracker.ui.theme.PartnerColors
 import java.io.File
 
 /**
- * 记录行：头像（伴侣头像 / 名字首字 / 无伴侣时爱心）+ 图标列 + 伴侣名 + 时长·地点·类型 + 星级 + 箭头。
+ * 记录行：头像（伴侣头像 / 名字首字 / 无伴侣时爱心）+ 图标列 + 标题 + 副行 + 星级 + 箭头。
  * 日历与历史共用。
+ *
+ * 标题只回答「和谁」：有伴侣用名字（多人用「、」连接），没有伴侣就是「一个人」；
+ * 具体时分放在副行第一项（`23:40 · 30 分钟 · 卧室 · 自慰`），不再用「时刻」占位。
  *
  * Expressive 化：圆角放大到主题 large；首次出现时用 spring 从略小、透明淡入到位；
  * 按下时整卡缩一点、底色深一档（尺寸交给 [pressScale]，颜色用 fastEffects 过渡）。
@@ -63,8 +69,13 @@ fun RecordRowItem(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val hasPartner = row.partnerList.isNotEmpty()
-    val title = if (hasPartner) row.partnerList.joinToString("、") else "时刻"
+    val title = if (hasPartner) {
+        row.partnerList.joinToString("、")
+    } else {
+        stringResource(R.string.record_solo_title)
+    }
     val subtitle = buildList {
+        add(RecordClock.clock(record.timestamp))
         record.durationMinutes?.let { add("$it 分钟") }
         row.locationList.firstOrNull()?.let { add(it) }
         row.typeList.firstOrNull()?.let { add(it) }

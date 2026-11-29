@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import coil3.compose.AsyncImage
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.db.RecordEntity
+import com.mysecret.intimatetracker.domain.RecordClock
 import com.mysecret.intimatetracker.domain.model.Initiator
 import com.mysecret.intimatetracker.domain.model.Protection
 import com.mysecret.intimatetracker.ui.component.EmptyState
@@ -108,6 +109,8 @@ fun RecordDetailScreen(
                 Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate(),
             )
         } ?: "",
+        // 与记录行同一口径：日期在标题、具体时刻在副标题。
+        subtitle = detail?.record?.let { RecordClock.clock(it.timestamp) },
         onBack = onBack,
         actions = {
             detail?.record?.let { record ->

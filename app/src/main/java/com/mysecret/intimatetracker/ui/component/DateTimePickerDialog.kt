@@ -1,0 +1,549 @@
+package com.mysecret.intimatetracker.ui.component
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.mysecret.intimatetracker.R
+import com.mysecret.intimatetracker.domain.ChineseDayLabels
+import com.mysecret.intimatetracker.domain.DayLabel
+import com.mysecret.intimatetracker.domain.RecordClock
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import kotlin.math.abs
+import kotlinx.coroutines.launch
+
+/**
+ * 日期 + 时刻一次选完：
+ * - 顶部是「11月 2026」年月标题，点它可手动挑年月；
+ * - 月历每格两行：公历日 + 农历日 / 节气 / 节日，左右滑动翻月；
+ * - 下半是「设置时间」的时 / 分滚轮。
+ *
+ * 月历是自绘的 7 列等宽网格：Material3 `DatePicker` 最小宽度 360dp，在 369dp 宽的窄屏上
+ * 会把最后一列挤出弹窗，自绘后宽度自适应，也能塞下农历那一行。
+ */
+@Composable
+fun DateTimePickerDialog(
+    initialTimestamp: Long,
+    onDismissRequest: () -> Unit,
+    onConfirm: (date: LocalDate, hour: Int, minute: Int) -> Unit,
+) {
+    val zone = remember { ZoneId.systemDefault() }
+    val initialDate = remember(initialTimestamp, zone) { RecordClock.localDate(initialTimestamp, zone) }
+    var selectedDate by remember { mutableStateOf(initialDate) }
+    val initialTime = remember(initialTimestamp, zone) { RecordClock.timeParts(initialTimestamp, zone) }
+    var hour by remember { mutableIntStateOf(initialTime.first) }
+    var minute by remember { mutableIntStateOf(initialTime.second) }
+
+    val monthPager = rememberPagerState(
+        initialPage = monthIndexOf(YearMonth.from(initialDate)).coerceIn(0, MONTH_COUNT - 1),
+        pageCount = { MONTH_COUNT },
+    )
+    val displayedMonth by remember { derivedStateOf { monthAt(monthPager.settledPage) } }
+    var pickingMonth by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val today = remember { LocalDate.now() }
+
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.94f).widthIn(max = 440.dp),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+        ) {
+            Box {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                ) {
+                    MonthHeader(
+                        month = displayedMonth,
+                        selected = selectedDate,
+                        zone = zone,
+                        onClick = { pickingMonth = true },
+                    )
+                    WeekdayHeader()
+                    HorizontalPager(
+                        state = monthPager,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { page ->
+                        MonthGrid(
+                            month = monthAt(page),
+                            selected = selectedDate,
+                            today = today,
+                            zone = zone,
+                            onSelect = { selectedDate = it },
+                        )
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    TimeSection(
+                        hour = hour,
+                        minute = minute,
+                        onHourChange = { hour = it },
+                        onMinuteChange = { minute = it },
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(onClick = onDismissRequest) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                        TextButton(onClick = { onConfirm(selectedDate, hour, minute) }) {
+                            Text(stringResource(R.string.action_confirm))
+                        }
+                    }
+                }
+
+                if (pickingMonth) {
+                    YearMonthPicker(
+                        modifier = Modifier.matchParentSize(),
+                        initial = displayedMonth,
+                        onDismiss = { pickingMonth = false },
+                        onConfirm = { target ->
+                            pickingMonth = false
+                            scope.launch { monthPager.scrollToPage(monthIndexOf(target).coerceIn(0, MONTH_COUNT - 1)) }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 年月标题：点一下换年月；选中那天在当月时，右侧补一个农历 / 节日小字。 */
+@Composable
+private fun MonthHeader(
+    month: YearMonth,
+    selected: LocalDate,
+    zone: ZoneId,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "${month.monthValue}月",
+            style = MaterialTheme.typography.headlineMediumEmphasized,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "${month.year}",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (YearMonth.from(selected) == month) {
+            Spacer(Modifier.width(10.dp))
+            val label = remember(selected) { ChineseDayLabels.of(selected, zone) }
+            Text(
+                text = label.text,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (label.special) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WeekdayHeader() {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp)) {
+        listOf("一", "二", "三", "四", "五", "六", "日").forEach { label ->
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/** 一屏一个月，固定 6 行：翻月时高度不变，不会把下面的时间滚轮顶着跳。 */
+@Composable
+private fun MonthGrid(
+    month: YearMonth,
+    selected: LocalDate,
+    today: LocalDate,
+    zone: ZoneId,
+    onSelect: (LocalDate) -> Unit,
+) {
+    val leading = month.atDay(1).dayOfWeek.value - 1 // 周一 = 0
+    val dayCount = month.lengthOfMonth()
+    Column(Modifier.fillMaxWidth()) {
+        repeat(6) { week ->
+            Row(Modifier.fillMaxWidth()) {
+                repeat(7) { column ->
+                    val day = week * 7 + column - leading + 1
+                    Box(
+                        modifier = Modifier.weight(1f).height(CELL_HEIGHT),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (day in 1..dayCount) {
+                            val date = month.atDay(day)
+                            DayCell(
+                                date = date,
+                                label = remember(date) { ChineseDayLabels.of(date, zone) },
+                                isSelected = date == selected,
+                                isToday = date == today,
+                                onClick = { onSelect(date) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayCell(
+    date: LocalDate,
+    label: DayLabel,
+    isSelected: Boolean,
+    isToday: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = CircleShape
+    Column(
+        modifier = Modifier.fillMaxSize().clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(shape)
+                .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                .then(
+                    if (isToday && !isSelected) {
+                        Modifier.border(1.dp, MaterialTheme.colorScheme.primary, shape)
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = date.dayOfMonth.toString(),
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+            )
+        }
+        Text(
+            text = label.text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+            color = when {
+                label.special -> MaterialTheme.colorScheme.primary
+                isSelected -> MaterialTheme.colorScheme.onSurface
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Clip,
+        )
+    }
+}
+
+@Composable
+private fun TimeSection(
+    hour: Int,
+    minute: Int,
+    onHourChange: (Int) -> Unit,
+    onMinuteChange: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.padding(top = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Schedule,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.record_time_set),
+            style = MaterialTheme.typography.titleSmallEmphasized,
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WheelColumn(
+            values = (0..23).toList(),
+            selected = hour,
+            onSelect = onHourChange,
+            modifier = Modifier.width(76.dp),
+        )
+        Text(
+            text = ":",
+            style = MaterialTheme.typography.headlineSmallEmphasized,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
+        WheelColumn(
+            values = (0..59).toList(),
+            selected = minute,
+            onSelect = onMinuteChange,
+            modifier = Modifier.width(76.dp),
+        )
+    }
+}
+
+/** 年月手动选择：盖在当前弹窗上的小卡片，两个滚轮 + 取消 / 确定。 */
+@Composable
+private fun YearMonthPicker(
+    initial: YearMonth,
+    onDismiss: () -> Unit,
+    onConfirm: (YearMonth) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var year by remember { mutableIntStateOf(initial.year) }
+    var month by remember { mutableIntStateOf(initial.monthValue) }
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .background(Color.Black.copy(alpha = 0.32f))
+            .clickable(interactionSource = interaction, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier
+                .padding(20.dp)
+                .fillMaxWidth()
+                // 卡片本身吃掉点击：点在空白处不该被下面的遮罩当成「取消」。
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 8.dp,
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    WheelColumn(
+                        values = (FIRST_YEAR..LAST_YEAR).toList(),
+                        selected = year,
+                        onSelect = { year = it },
+                        modifier = Modifier.width(104.dp),
+                    )
+                    Text(
+                        text = "年",
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    WheelColumn(
+                        values = (1..12).toList(),
+                        selected = month,
+                        onSelect = { month = it },
+                        modifier = Modifier.width(64.dp),
+                    )
+                    Text(
+                        text = "月",
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+                    TextButton(onClick = { onConfirm(YearMonth.of(year, month)) }) {
+                        Text(stringResource(R.string.action_confirm))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 单列滚轮：VerticalPager 的每一页就是一格，上下留一格高度的 padding 让选中项停在正中。
+ * 松手后把落点回写出去，滚动过程中不做提交，避免手指划过时产生一串中间值。
+ */
+@Composable
+private fun WheelColumn(
+    values: List<Int>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // 一行更矮、一屏五条：和参考图一样是「密一点的滚轮」，滚动时能看清前后各两条。
+    val rows = 5
+    val itemHeight = 34.dp
+    val state = rememberPagerState(
+        initialPage = values.indexOf(selected).coerceAtLeast(0),
+        pageCount = { values.size },
+    )
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(state) {
+        var first = true
+        snapshotFlow { state.settledPage }.collect { page ->
+            onSelect(values[page])
+            // 每落一格给一次轻反馈；首次组合不算「换了一格」。
+            if (!first) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            first = false
+        }
+    }
+    VerticalPager(
+        state = state,
+        pageSize = PageSize.Fixed(itemHeight),
+        contentPadding = PaddingValues(vertical = itemHeight * ((rows - 1) / 2)),
+        beyondViewportPageCount = 2,
+        // 快速一甩最多翻 3 格：不限制的话会一路滑出去，很难停在想要的数字上。
+        flingBehavior = PagerDefaults.flingBehavior(
+            state = state,
+            pagerSnapDistance = PagerSnapDistance.atMost(3),
+        ),
+        modifier = modifier.height(itemHeight * rows),
+    ) { page ->
+        WheelItem(
+            text = values[page].toString().padStart(if (values.last() >= 100) 4 else 2, '0'),
+            pagerState = state,
+            page = page,
+        )
+    }
+}
+
+/**
+ * 一格数字：底下一层是常态色，上面盖一层主色，靠 graphicsLayer 在绘制阶段按「离中心多远」调
+ * 透明度与缩放——`currentPageOffsetFraction` 是会每帧变化的标注状态，只在绘制阶段读，
+ * 避免滚动时整列反复重组。
+ */
+@Composable
+private fun WheelItem(
+    text: String,
+    pagerState: PagerState,
+    page: Int,
+) {
+    val base = MaterialTheme.colorScheme.onSurfaceVariant
+    val accent = MaterialTheme.colorScheme.primary
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleLarge,
+            color = base,
+            modifier = Modifier.graphicsLayer {
+                val highlight = highlightOf(pagerState, page)
+                alpha = 0.30f + 0.70f * highlight
+                scaleX = 0.70f + 0.30f * highlight
+                scaleY = scaleX
+            },
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleLarge,
+            color = accent,
+            modifier = Modifier.graphicsLayer {
+                val highlight = highlightOf(pagerState, page)
+                alpha = highlight
+                scaleX = 0.70f + 0.30f * highlight
+                scaleY = scaleX
+            },
+        )
+    }
+}
+
+/** 0 = 偏离中心一格以上，1 = 正对中心；只在绘制阶段调用。 */
+private fun highlightOf(state: PagerState, page: Int): Float {
+    val distance = abs(page - (state.currentPage + state.currentPageOffsetFraction))
+    return (1f - distance).coerceIn(0f, 1f)
+}
+
+private const val FIRST_YEAR = 1900
+private const val LAST_YEAR = 2100
+private val MONTH_COUNT = (LAST_YEAR - FIRST_YEAR + 1) * 12
+private val CELL_HEIGHT = 56.dp
+
+private fun monthAt(index: Int): YearMonth =
+    YearMonth.of(FIRST_YEAR + index / 12, index % 12 + 1)
+
+private fun monthIndexOf(month: YearMonth): Int =
+    (month.year - FIRST_YEAR) * 12 + month.monthValue - 1
