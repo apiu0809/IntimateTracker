@@ -1,6 +1,6 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照：2026-12-15 · **v1.16.0**（versionCode 71，DB v7；已构建、真机验证，待 GitHub Release）；上一发布 **v1.15.3**（versionCode 70，DB v6）
+> 快照：2026-12-15 · **v1.16.0**（versionCode 71，DB v7；已发布）；上一发布 **v1.15.3**（versionCode 70，DB v6）
 > 用途：接手/继续开发时的最短上下文。先读 [`README.md`](README.md) 与 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，本文件只记「现在在哪、怎么验、还有什么坑」。
 
 ## 1. 当前状态
@@ -14,6 +14,7 @@
   - 编辑与交互：编辑记录保留已删 / 已彻底删除的已选项（幽灵，无后缀）；改名只在显示名变化时刷新 `label`，纯备注不刷；编辑器保存 / 重名检查 / 删除确认期间不关闭，取消重名或取消删除不丢输入。
   - 备份：整包替换恢复 = 还原备份那一刻（删除后的新备份不带回、删除前的旧备份可带回）；快照只清空 `settings`（不再有墓碑）；`DELETE_ORDER / INSERT_ORDER` 覆盖除 `settings` 外的 6 张业务表；恢复不自动 seed；旧 v6 备份经迁移恢复。
 - 最近发布：
+  - **v1.16.0**：DB v7 字典/关联合并；移除墓碑/启动种子/`is_builtin`/emoji；默认项仅首装 + 恢复默认项；同类名称唯一；历史字典不再标「（已删除）」、统计按名合并；编辑/删除确认保留输入。Release：https://github.com/apiu0809/IntimateTracker/releases/tag/v1.16.0
   - **v1.15.3**：修复「清空所有数据」闪退（不再用 Room `clearAllTables()`，改为自删表）；修复「恢复后进历史」闪退（Room 失效追踪表落盘 `setInMemoryTrackingMode(false)`）。
   - **v1.15.2**：日历筛选改成 5 色槽位 + 最多选 5 项（按勾选顺序上色、取消不重排、选满置灰），选项改圆角矩形 + 左缘色条。
   - **v1.15.1**：关闭 R8 混淆，保留裁剪 / 优化 / 资源压缩；崩溃堆栈可读。
@@ -106,7 +107,7 @@ Start-Process "$sdk\emulator\emulator.exe" -ArgumentList "-avd","Pixel_10_Pro","
 - [x] 真机 24129PN74C（Android 17）覆盖安装 v1.15.3（versionCode 70 / DB v6）→ v1.16.0（71 / DB v7）：4 个伴侣、3 条记录（1 在用 + 2 软删）、自定义位置 `V6Keep`、软删位置「双腿抬高」、记录关联与 `label` 全部保留；真机导出库 `user_version=7`，旧四表 / 四关联 / tombstone 不存在。
 - [x] 真机验证 v7 备份 / 清空链路：用升级前导出的 v6 备份本地恢复成功（1 条在用记录、0 张照片；恢复后库为 v7 且字典/关联一致）；清空所有数据后字典为空、清空不崩溃；手动「恢复默认项」只补回 12 个姿势，重启后其他字典仍为空、不自动补种。
 - [ ] 可选真机补验：彻底删除后再备份 → 恢复新备份不带回、恢复删除前旧备份可带回（`BackupFlowTest` 已在模拟器覆盖）。
-- [ ] 发布 v1.16.0：`git commit` / `tag` / `push` + `tools\publish_release.ps1 -Version v1.16.0`（本地 release APK 与验证已完成，待执行外部发布）。
+- [x] 发布 v1.16.0：commit `b119d5f`、tag `v1.16.0`、push 与 GitHub Release 已完成：https://github.com/apiu0809/IntimateTracker/releases/tag/v1.16.0（APK `IntimateTracker-v1.16.0-arm64-v8a.apk`，SHA-256 `0ec72b7c...88cdf`）。
 - [ ] 生物识别成功路径补一次真机验证记录（其余路径已有测试）。
 - [x] release 开启 R8 代码/资源裁剪，但关闭混淆（`-dontobfuscate`）；崩溃堆栈可读。
 - [ ] 可选：补 x86_64 正式包（当前仅调试用）。
