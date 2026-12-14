@@ -3,24 +3,19 @@ package com.mysecret.intimatetracker.data.repo
 import androidx.room.withTransaction
 import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.CalendarEntry
+import com.mysecret.intimatetracker.data.db.RecordDictionaryRef
 import com.mysecret.intimatetracker.data.db.RecordEntity
 import com.mysecret.intimatetracker.data.db.RecordLinkRow
 import com.mysecret.intimatetracker.data.db.RecordListRow
-import com.mysecret.intimatetracker.data.db.RecordLocationCrossRef
 import com.mysecret.intimatetracker.data.db.RecordPartnerCrossRef
-import com.mysecret.intimatetracker.data.db.RecordPositionCrossRef
-import com.mysecret.intimatetracker.data.db.RecordSexTypeCrossRef
-import com.mysecret.intimatetracker.data.db.RecordToyCrossRef
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
 import com.mysecret.intimatetracker.domain.RhythmSettings
+import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import com.mysecret.intimatetracker.domain.model.Initiator
 import com.mysecret.intimatetracker.domain.model.Protection
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.io.File
-import java.time.Instant
-import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -74,13 +69,14 @@ class RecordRepository @Inject constructor(
     suspend fun save(draft: RecordDraft): String {
         val id = db.withTransaction {
             val dao = db.recordDao()
+            val dictionaryDao = db.dictionaryDao()
             val now = System.currentTimeMillis()
             val existing = draft.id?.takeIf { it.isNotBlank() }?.let { dao.find(it) }
             val id = existing?.id ?: UUID.randomUUID().toString()
 
             // 关联是「发生过的事实」：父行（伴侣 / 字典项）被彻底删除后，关联行与名字快照
-            // 都必须保留。父行还在就写当前名字（改名后重新保存会刷新快照），
-            // 不在就用这条记录原来的快照；只有「既没有父行、也没有快照」的脏 id 才丢弃。
+            // 都必须保留。父行还在就写当前名字，不在就用这条记录原来的快照；
+            // 只有「既没有父行、也没有快照」的脏 id 才丢弃。
             suspend fun resolved(
                 ids: List<String>,
                 currentName: suspend (String) -> String?,
@@ -91,31 +87,36 @@ class RecordRepository @Inject constructor(
                     ?.let { linkId to it }
             }
 
+            val oldPartnerLabels = existing
+                ?.let { dao.partnerLinkRows(id).associate { link -> link.partnerId to link.label } }
+                .orEmpty()
             val partnerIds = resolved(
                 draft.partnerIds,
                 { db.partnerDao().findIncludingDeleted(it)?.name },
-                existing?.let { dao.partnerLinkRows(id).associate { link -> link.partnerId to link.label } } ?: emptyMap(),
+                oldPartnerLabels,
             )
-            val sexTypeIds = resolved(
-                draft.sexTypeIds,
-                { db.sexTypeDao().byIdIncludingDeleted(it)?.name },
-                existing?.let { dao.sexTypeLinkRows(id).associate { link -> link.sexTypeId to link.label } } ?: emptyMap(),
+
+            val oldDictionaryLabels: Map<String, Map<String, String?>> = existing
+                ?.let { record ->
+                    dao.dictionaryLinkRows(id)
+                        .groupBy({ it.kind }, { it.itemId to it.label })
+                        .mapValues { (_, rows) -> rows.toMap() }
+                }
+                .orEmpty()
+            val draftDictionary = mapOf(
+                DictionaryKind.SEX_TYPE to draft.sexTypeIds,
+                DictionaryKind.POSITION to draft.positionIds,
+                DictionaryKind.TOY to draft.toyIds,
+                DictionaryKind.LOCATION to draft.locationIds,
             )
-            val positionIds = resolved(
-                draft.positionIds,
-                { db.positionDao().byIdIncludingDeleted(it)?.name },
-                existing?.let { dao.positionLinkRows(id).associate { link -> link.positionId to link.label } } ?: emptyMap(),
-            )
-            val toyIds = resolved(
-                draft.toyIds,
-                { db.toyDao().byIdIncludingDeleted(it)?.name },
-                existing?.let { dao.toyLinkRows(id).associate { link -> link.toyId to link.label } } ?: emptyMap(),
-            )
-            val locationIds = resolved(
-                draft.locationIds,
-                { db.locationDao().byIdIncludingDeleted(it)?.name },
-                existing?.let { dao.locationLinkRows(id).associate { link -> link.locationId to link.label } } ?: emptyMap(),
-            )
+            val dictionaryIds: Map<DictionaryKind, List<Pair<String, String>>> =
+                draftDictionary.mapValues { (kind, ids) ->
+                    resolved(
+                        ids,
+                        { dictionaryDao.byIdIncludingDeleted(kind.key, it)?.name },
+                        oldDictionaryLabels[kind.key].orEmpty(),
+                    )
+                }
 
             dao.upsert(
                 RecordEntity(
@@ -135,24 +136,16 @@ class RecordRepository @Inject constructor(
                 ),
             )
             dao.clearPartners(id)
-            dao.clearSexTypes(id)
-            dao.clearPositions(id)
-            dao.clearToys(id)
-            dao.clearLocations(id)
+            dao.clearDictionaryLinks(id)
             partnerIds.forEach { (partnerId, label) ->
                 dao.linkPartner(RecordPartnerCrossRef(recordId = id, partnerId = partnerId, label = label))
             }
-            sexTypeIds.forEach { (sexTypeId, label) ->
-                dao.linkSexType(RecordSexTypeCrossRef(recordId = id, sexTypeId = sexTypeId, label = label))
-            }
-            positionIds.forEach { (positionId, label) ->
-                dao.linkPosition(RecordPositionCrossRef(recordId = id, positionId = positionId, label = label))
-            }
-            toyIds.forEach { (toyId, label) ->
-                dao.linkToy(RecordToyCrossRef(recordId = id, toyId = toyId, label = label))
-            }
-            locationIds.forEach { (locationId, label) ->
-                dao.linkLocation(RecordLocationCrossRef(recordId = id, locationId = locationId, label = label))
+            dictionaryIds.forEach { (kind, links) ->
+                links.forEach { (itemId, label) ->
+                    dao.linkDictionary(
+                        RecordDictionaryRef(recordId = id, kind = kind.key, itemId = itemId, label = label),
+                    )
+                }
             }
             id
         }
@@ -163,6 +156,9 @@ class RecordRepository @Inject constructor(
     suspend fun loadDraft(id: String): RecordDraft? {
         val dao = db.recordDao()
         val record = dao.find(id) ?: return null
+        val links = dao.dictionaryLinkRows(id)
+        fun dictionaryIds(kind: DictionaryKind): List<String> =
+            links.filter { it.kind == kind.key }.map { it.itemId }
         return RecordDraft(
             id = record.id,
             timestamp = record.timestamp,
@@ -176,12 +172,13 @@ class RecordRepository @Inject constructor(
             isSolo = record.isSolo,
             notes = record.notes.orEmpty(),
             partnerIds = dao.partnerIds(id),
-            sexTypeIds = dao.sexTypeIds(id),
-            positionIds = dao.positionIds(id),
-            toyIds = dao.toyIds(id),
-            locationIds = dao.locationIds(id),
+            sexTypeIds = dictionaryIds(DictionaryKind.SEX_TYPE),
+            positionIds = dictionaryIds(DictionaryKind.POSITION),
+            toyIds = dictionaryIds(DictionaryKind.TOY),
+            locationIds = dictionaryIds(DictionaryKind.LOCATION),
         )
     }
+
     /**
      * 删除记录及其照片。
      *

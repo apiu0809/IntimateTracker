@@ -11,7 +11,6 @@ import com.mysecret.intimatetracker.data.db.PartnerEntity
 import com.mysecret.intimatetracker.data.db.PhotoEntity
 import com.mysecret.intimatetracker.data.db.RecordLinkRow
 import com.mysecret.intimatetracker.data.repo.DictionaryItem
-import com.mysecret.intimatetracker.data.repo.DictionaryKind
 import com.mysecret.intimatetracker.data.repo.FormField
 import com.mysecret.intimatetracker.data.repo.DictionaryRepository
 import com.mysecret.intimatetracker.data.repo.PartnerRepository
@@ -20,7 +19,7 @@ import com.mysecret.intimatetracker.data.repo.SettingsRepository
 import com.mysecret.intimatetracker.data.repo.RecordDraft
 import com.mysecret.intimatetracker.data.repo.RecordRepository
 import com.mysecret.intimatetracker.domain.RecordIcons
-import com.mysecret.intimatetracker.domain.withoutDeletedMarker
+import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import com.mysecret.intimatetracker.domain.model.Initiator
 import com.mysecret.intimatetracker.domain.model.Protection
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -34,7 +33,7 @@ import javax.inject.Inject
 
 private const val MAX_PHOTOS = 3
 
-/** 幽灵选项（父行已彻底删除）用这个 deletedAt 触发「（已删除）」标记，不会被当成可选项。 */
+/** 幽灵选项（父行已彻底删除）用这个 deletedAt 标记为不可选；展示上仍只显示名字。 */
 private const val GHOST_DELETED_AT = 0L
 
 private const val KIND_PARTNER = "partner"
@@ -174,7 +173,7 @@ class AddRecordViewModel @Inject constructor(
         combine(dictionaryRepository.observeIncludingDeleted(kind), links) { all, rows ->
             val known = all.mapTo(HashSet()) { it.id }
             all + rows.asSequence()
-                .filter { it.kind == kind.table && it.linkId !in known && !it.label.isNullOrBlank() }
+            .filter { it.kind == kind.key && it.linkId !in known && !it.label.isNullOrBlank() }
                 .map { DictionaryItem(id = it.linkId, name = it.label.orEmpty(), deleted = true) }
                 .toList()
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -212,9 +211,8 @@ class AddRecordViewModel @Inject constructor(
     /** 依据已选类型 / 星级推导图标，用户手动选过则保持原样。 */
     private fun autoIcon(next: RecordForm): RecordForm {
         if (iconManual) return next
-        // 已删类型的名字带「（已删除）」后缀，映射图标前先去掉
         val names = next.sexTypeIds.mapNotNull { id ->
-            sexTypes.value.firstOrNull { it.id == id }?.name?.withoutDeletedMarker()
+            sexTypes.value.firstOrNull { it.id == id }?.name
         }
         val derived = names.firstNotNullOfOrNull { RecordIcons.TYPE_ICONS[it] }
             ?: when (next.satisfaction) {

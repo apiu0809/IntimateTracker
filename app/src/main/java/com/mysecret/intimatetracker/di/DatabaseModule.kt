@@ -4,16 +4,14 @@ import android.content.Context
 import androidx.room.ExperimentalRoomApi
 import androidx.room.Room
 import com.mysecret.intimatetracker.data.db.AppDatabase
-import com.mysecret.intimatetracker.data.db.LocationDao
+import com.mysecret.intimatetracker.data.db.DefaultDictionaryCallback
+import com.mysecret.intimatetracker.data.db.DictionaryDao
 import com.mysecret.intimatetracker.data.db.Migrations
 import com.mysecret.intimatetracker.data.db.PartnerDao
 import com.mysecret.intimatetracker.data.db.PhotoDao
-import com.mysecret.intimatetracker.data.db.PositionDao
 import com.mysecret.intimatetracker.data.db.RecordDao
 import com.mysecret.intimatetracker.data.db.SettingsDao
 import com.mysecret.intimatetracker.data.db.StatsDao
-import com.mysecret.intimatetracker.data.db.SexTypeDao
-import com.mysecret.intimatetracker.data.db.ToyDao
 import dagger.Module
 import com.mysecret.intimatetracker.data.sync.OkHttpWebDavFactory
 import com.mysecret.intimatetracker.data.sync.SyncScheduler
@@ -36,6 +34,8 @@ object DatabaseModule {
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME)
             .addMigrations(*Migrations.ALL)
+            // 默认字典项只在数据库文件首次创建时写入一次；升级/重启/恢复备份不再 seed。
+            .addCallback(DefaultDictionaryCallback)
             // Room 2.8 默认把失效追踪表 room_table_modification_log 建成每条 SQLite 连接
             // 一份的 TEMP 表（TEMP 触发器也一样）。本项目用系统 SQLite 驱动 + WAL，框架的
             // SQLiteDatabase 会在线程间复用/切换底层连接：恢复流程走 openHelper.writableDatabase
@@ -48,16 +48,7 @@ object DatabaseModule {
     fun providePartnerDao(db: AppDatabase): PartnerDao = db.partnerDao()
 
     @Provides
-    fun provideSexTypeDao(db: AppDatabase): SexTypeDao = db.sexTypeDao()
-
-    @Provides
-    fun providePositionDao(db: AppDatabase): PositionDao = db.positionDao()
-
-    @Provides
-    fun provideToyDao(db: AppDatabase): ToyDao = db.toyDao()
-
-    @Provides
-    fun provideLocationDao(db: AppDatabase): LocationDao = db.locationDao()
+    fun provideDictionaryDao(db: AppDatabase): DictionaryDao = db.dictionaryDao()
 
     @Provides
     fun provideRecordDao(db: AppDatabase): RecordDao = db.recordDao()

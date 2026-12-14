@@ -12,6 +12,7 @@ import com.mysecret.intimatetracker.data.db.RecordEntity
 import com.mysecret.intimatetracker.data.repo.PhotoRepository
 import com.mysecret.intimatetracker.data.repo.RecordRepository
 import com.mysecret.intimatetracker.domain.withDeletedMarker
+import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.launch
@@ -48,16 +49,19 @@ class RecordDetailViewModel @Inject constructor(
     fun load() {
         viewModelScope.launch {
             val record = db.recordDao().find(recordId) ?: return@launch
-            // 详情按「历史真相」：父行还在就用当前名字，父行被彻底删除就用关联快照，
-            // 两种情况只要父行不可用就标「（已删除）」，关联本身永远不会消失。
+            // 详情按「历史真相」：字典项父行还在就用当前名字，父行被彻底删除就用关联快照，
+            // 但都不加「（已删除）」后缀；伴侣仍按父行不可用标「（已删除）」。
             val dao = db.recordDao()
+            val dictionaryNames = dao.dictionaryLinkNames(recordId)
+            fun names(kind: DictionaryKind): List<String> =
+                dictionaryNames.filter { it.kind == kind.key }.mapNotNull { it.name }
             detail = RecordDetail(
                 record = record,
-                types = dao.sexTypeLinkNames(recordId).mapNotNull { it.name?.withDeletedMarker(it.deleted) },
+                types = names(DictionaryKind.SEX_TYPE),
                 partners = dao.partnerLinkNames(recordId).mapNotNull { it.name?.withDeletedMarker(it.deleted) },
-                locations = dao.locationLinkNames(recordId).mapNotNull { it.name?.withDeletedMarker(it.deleted) },
-                positions = dao.positionLinkNames(recordId).mapNotNull { it.name?.withDeletedMarker(it.deleted) },
-                toys = dao.toyLinkNames(recordId).mapNotNull { it.name?.withDeletedMarker(it.deleted) },
+                locations = names(DictionaryKind.LOCATION),
+                positions = names(DictionaryKind.POSITION),
+                toys = names(DictionaryKind.TOY),
                 photos = db.photoDao().byRecord(recordId),
             )
         }

@@ -45,7 +45,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mysecret.intimatetracker.R
-import com.mysecret.intimatetracker.data.repo.DictionaryKind
+import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
 import com.mysecret.intimatetracker.ui.component.pressScale
 

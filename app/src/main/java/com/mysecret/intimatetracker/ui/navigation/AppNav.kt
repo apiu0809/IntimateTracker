@@ -51,7 +51,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.mysecret.intimatetracker.R
-import com.mysecret.intimatetracker.data.repo.DictionaryKind
+import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import com.mysecret.intimatetracker.ui.calendar.CalendarScreen
 import com.mysecret.intimatetracker.ui.dictionary.DictionaryScreen
 import com.mysecret.intimatetracker.ui.history.HistoryScreen

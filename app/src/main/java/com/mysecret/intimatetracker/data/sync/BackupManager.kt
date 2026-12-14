@@ -849,32 +849,19 @@ class BackupManager @Inject constructor(
 
         val DELETE_ORDER = listOf(
             "record_partner_cross_ref",
-            "record_sex_type_cross_ref",
-            "record_position_cross_ref",
-            "record_toy_cross_ref",
-            "record_location_cross_ref",
+            "record_dictionary_ref",
             "photo",
             "record",
             "partner",
-            "sex_type",
-            "position",
-            "toy",
-            "location",
-            "tombstone",
+            "dictionary_item",
         )
 
         val INSERT_ORDER = listOf(
             "partner",
-            "sex_type",
-            "position",
-            "toy",
-            "location",
+            "dictionary_item",
             "record",
             "record_partner_cross_ref",
-            "record_sex_type_cross_ref",
-            "record_position_cross_ref",
-            "record_toy_cross_ref",
-            "record_location_cross_ref",
+            "record_dictionary_ref",
             "photo",
         )
     }

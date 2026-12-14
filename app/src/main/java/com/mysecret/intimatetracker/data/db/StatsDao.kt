@@ -12,6 +12,13 @@ data class MonthCount(val month: String, val count: Int)
 
 data class SumRow(val total: Int?, val count: Int?)
 
+/** 统计用：一条记录关联到一个字典项的原始行（kind + record + item）。 */
+data class DictionaryRefRow(
+    val kind: String,
+    val recordId: String,
+    val itemId: String,
+)
+
 /**
  * 统计查询。所有查询共用同一套过滤条件：
  * - :from / :to 时间范围（含端点）
@@ -111,51 +118,14 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT x.sex_type_id AS itemKey, COUNT(*) AS count FROM record r
-        JOIN record_sex_type_cross_ref x ON x.record_id = r.id
+        SELECT x.kind AS kind, r.id AS recordId, x.item_id AS itemId FROM record r
+        JOIN record_dictionary_ref x ON x.record_id = r.id
         WHERE r.deleted_at IS NULL AND r.timestamp BETWEEN :from AND :to
           AND (:soloOnly = 0 OR r.is_solo = 1)
           AND (:partnerId IS NULL OR EXISTS (SELECT 1 FROM record_partner_cross_ref p WHERE p.record_id = r.id AND p.partner_id = :partnerId))
-        GROUP BY x.sex_type_id ORDER BY count DESC
         """,
     )
-    suspend fun typeCounts(from: Long, to: Long, partnerId: String?, soloOnly: Boolean): List<CountItem>
-
-    @Query(
-        """
-        SELECT x.location_id AS itemKey, COUNT(*) AS count FROM record r
-        JOIN record_location_cross_ref x ON x.record_id = r.id
-        WHERE r.deleted_at IS NULL AND r.timestamp BETWEEN :from AND :to
-          AND (:soloOnly = 0 OR r.is_solo = 1)
-          AND (:partnerId IS NULL OR EXISTS (SELECT 1 FROM record_partner_cross_ref p WHERE p.record_id = r.id AND p.partner_id = :partnerId))
-        GROUP BY x.location_id ORDER BY count DESC
-        """,
-    )
-    suspend fun locationCounts(from: Long, to: Long, partnerId: String?, soloOnly: Boolean): List<CountItem>
-
-    @Query(
-        """
-        SELECT x.position_id AS itemKey, COUNT(*) AS count FROM record r
-        JOIN record_position_cross_ref x ON x.record_id = r.id
-        WHERE r.deleted_at IS NULL AND r.timestamp BETWEEN :from AND :to
-          AND (:soloOnly = 0 OR r.is_solo = 1)
-          AND (:partnerId IS NULL OR EXISTS (SELECT 1 FROM record_partner_cross_ref p WHERE p.record_id = r.id AND p.partner_id = :partnerId))
-        GROUP BY x.position_id ORDER BY count DESC
-        """,
-    )
-    suspend fun positionCounts(from: Long, to: Long, partnerId: String?, soloOnly: Boolean): List<CountItem>
-
-    @Query(
-        """
-        SELECT x.toy_id AS itemKey, COUNT(*) AS count FROM record r
-        JOIN record_toy_cross_ref x ON x.record_id = r.id
-        WHERE r.deleted_at IS NULL AND r.timestamp BETWEEN :from AND :to
-          AND (:soloOnly = 0 OR r.is_solo = 1)
-          AND (:partnerId IS NULL OR EXISTS (SELECT 1 FROM record_partner_cross_ref p WHERE p.record_id = r.id AND p.partner_id = :partnerId))
-        GROUP BY x.toy_id ORDER BY count DESC
-        """,
-    )
-    suspend fun toyCounts(from: Long, to: Long, partnerId: String?, soloOnly: Boolean): List<CountItem>
+    suspend fun dictionaryRefs(from: Long, to: Long, partnerId: String?, soloOnly: Boolean): List<DictionaryRefRow>
 
     @Query(
         """
@@ -230,36 +200,4 @@ interface StatsDao {
     )
     fun observePartnerActivity(from: Long, to: Long, partnerId: String?, soloOnly: Boolean): Flow<List<CountItem>>
 
-    @Query(
-        """
-        SELECT COUNT(DISTINCT r.id) FROM record r
-        JOIN record_location_cross_ref x ON x.record_id = r.id
-        WHERE r.deleted_at IS NULL AND r.timestamp BETWEEN :from AND :to
-          AND (:soloOnly = 0 OR r.is_solo = 1)
-          AND (:partnerId IS NULL OR EXISTS (SELECT 1 FROM record_partner_cross_ref p WHERE p.record_id = r.id AND p.partner_id = :partnerId))
-        """
-    )
-    suspend fun recordsWithLocation(from: Long, to: Long, partnerId: String?, soloOnly: Boolean): Int
-
-    @Query(
-        """
-        SELECT COUNT(DISTINCT r.id) FROM record r
-        JOIN record_position_cross_ref x ON x.record_id = r.id
-        WHERE r.deleted_at IS NULL AND r.timestamp BETWEEN :from AND :to
-          AND (:soloOnly = 0 OR r.is_solo = 1)
-          AND (:partnerId IS NULL OR EXISTS (SELECT 1 FROM record_partner_cross_ref p WHERE p.record_id = r.id AND p.partner_id = :partnerId))
-        """
-    )
-    suspend fun recordsWithPosition(from: Long, to: Long, partnerId: String?, soloOnly: Boolean): Int
-
-    @Query(
-        """
-        SELECT COUNT(DISTINCT r.id) FROM record r
-        JOIN record_toy_cross_ref x ON x.record_id = r.id
-        WHERE r.deleted_at IS NULL AND r.timestamp BETWEEN :from AND :to
-          AND (:soloOnly = 0 OR r.is_solo = 1)
-          AND (:partnerId IS NULL OR EXISTS (SELECT 1 FROM record_partner_cross_ref p WHERE p.record_id = r.id AND p.partner_id = :partnerId))
-        """
-    )
-    suspend fun recordsWithToy(from: Long, to: Long, partnerId: String?, soloOnly: Boolean): Int
 }

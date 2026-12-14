@@ -607,10 +607,10 @@ private fun List<PartnerEntity>.toChips(selected: Set<String>): List<PartnerChip
     filter { it.id in selected || (it.deletedAt == null && !it.isArchived) }
         .map { PartnerChip(it.id, it.name.withDeletedMarker(it.deletedAt != null), it.avatarPath) }
 
-/** 同上：已删的字典项只要被本记录选中就继续显示，并标「（已删除）」。 */
+/** 同上：已删的字典项只要被本记录选中就继续显示；历史展示只显示名字，不加后缀。 */
 private fun List<DictionaryItem>.toChipItems(selected: Set<String>): List<Pair<String, String>> =
     filter { it.id in selected || !it.deleted }
-        .map { it.id to it.name.withDeletedMarker(it.deleted) }
+        .map { it.id to it.name }
 
 @Composable
 private fun PartnerChips(

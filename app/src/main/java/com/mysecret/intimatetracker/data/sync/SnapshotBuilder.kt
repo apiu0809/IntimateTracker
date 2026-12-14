@@ -18,7 +18,7 @@ import javax.inject.Singleton
  * 生成一份自洽、可恢复的状态快照。
  *
  * 快照里只保留「恢复需要的东西」：
- *  - 数据库去掉墓碑 / 同步元数据 / settings 表（设置单独走白名单文件）；
+ *  - 数据库去掉 settings 表（设置单独走白名单文件）；
  *  - 用户偏好写进 `settings.properties`；
  *  - 头像随包走（512px，很小）；照片默认不进包，云端按文件增量存。
  */
@@ -115,10 +115,7 @@ class SnapshotBuilder @Inject constructor(
         }
     }
 
-    /**
-     * 快照里不保留：墓碑（恢复是整包替换，不需要逐行删除标记）与 settings 表
-     * （设置以白名单文件为准）。
-     */
+    /** 快照里不保留 settings 表（设置以白名单文件为准）。 */
     private fun cleanSnapshot(file: File) {
         val database = SQLiteDatabase.openDatabase(
             file.absolutePath,
@@ -126,7 +123,6 @@ class SnapshotBuilder @Inject constructor(
             SQLiteDatabase.OPEN_READWRITE,
         )
         try {
-            database.execSQL("DELETE FROM tombstone")
             database.execSQL("DELETE FROM settings")
             // 删除行只是进 freelist，页面里仍可能残留旧值；重建文件避免设置/同步状态被「挖」出来。
             database.execSQL("VACUUM")

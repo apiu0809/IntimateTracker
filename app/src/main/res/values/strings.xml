@@ -19,17 +19,20 @@
     <string name="deleted_section">已删除（%1$d）</string>
     <string name="duplicate_title">已存在同名项</string>
     <string name="duplicate_dict_message">已有「%1$s」，是否改为编辑它？</string>
+    <string name="duplicate_dict_message_edit">已有同名项「%1$s」，请换一个名称。</string>
+    <string name="duplicate_dict_message_edit_deleted">已删除的「%1$s」仍占用这个名称，请先恢复或彻底删除它后再使用。</string>
     <string name="duplicate_partner_message">已有同名伴侣「%1$s」，仍要新建吗？</string>
     <string name="duplicate_partner_message_edit">已有同名伴侣「%1$s」，仍然保存吗？</string>
     <string name="duplicate_create_anyway">仍要新建</string>
     <string name="duplicate_save_anyway">仍然保存</string>
     <string name="duplicate_edit_existing">去编辑它</string>
     <string name="duplicate_restore_existing">恢复它</string>
+    <string name="duplicate_back_to_edit">返回修改</string>
     <string name="duplicate_dict_message_deleted">已删除的「%1$s」仍占用这个名称，是否恢复它？</string>
     <string name="duplicate_partner_message_deleted">已删除的伴侣「%1$s」仍占用这个名称，是否恢复它？</string>
     <string name="action_purge">彻底删除</string>
     <string name="purge_confirm_dict">彻底删除「%1$s」？
-此操作不可恢复；已有记录里的关联与名字会按「历史真相」保留，并标注「（已删除）」。</string>
+此操作不可恢复；已有记录里的关联与名字会保留，名称可重新使用。</string>
     <string name="purge_confirm_partner">彻底删除伴侣「%1$s」？
 此操作不可恢复；历史记录与该伴侣的关联和名字会按「历史真相」保留，并标注「（已删除）」。</string>
 
@@ -95,7 +98,9 @@
     <string name="dict_empty">还没有内容</string>
     <string name="dict_empty_active">在用项都已删除，可从下方「已删除」里恢复</string>
     <string name="dict_name">名称</string>
-    <string name="dict_delete_confirm">确定删除「%1$s」？</string>
+    <string name="dict_delete_confirm">确定删除「%1$s」？
+删除后可在「已删除」中恢复；已有记录与统计仍会保留。</string>
+    <string name="dict_restore_defaults">恢复默认项</string>
 
     <!-- 枚举 -->
     <string name="gender_male">男</string>

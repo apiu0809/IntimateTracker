@@ -4,13 +4,14 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mysecret.intimatetracker.data.db.AppDatabase
+import com.mysecret.intimatetracker.data.db.DictionaryEntity
 import com.mysecret.intimatetracker.data.db.PartnerEntity
 import com.mysecret.intimatetracker.data.db.PhotoEntity
-import com.mysecret.intimatetracker.data.db.PositionEntity
-import com.mysecret.intimatetracker.data.db.Seeder
 import com.mysecret.intimatetracker.data.repo.RecordDraft
 import com.mysecret.intimatetracker.data.repo.RecordRepository
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
+import com.mysecret.intimatetracker.domain.dictionaryNameKey
+import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import com.mysecret.intimatetracker.domain.model.Initiator
 import com.mysecret.intimatetracker.domain.model.Protection
 import kotlinx.coroutines.flow.first
@@ -39,23 +40,17 @@ class RecordRepositoryTest {
             .allowMainThreadQueries()
             .build()
         listOf(
-            "pos_001" to "正面女上位",
-            "pos_002" to "背身女上位",
-            "pos_003" to "传教士",
-            "pos_004" to "跪姿后入",
-        ).forEachIndexed { index, (id, name) ->
-            db.positionDao().upsert(
-                PositionEntity(
-                    id = id,
-                    name = name,
-                    sortOrder = index,
-                    createdAt = base,
-                    updatedAt = base,
-                ),
-            )
-        }
+            dict(DictionaryKind.SEX_TYPE, "st_001", "阴道性交", 0),
+            dict(DictionaryKind.SEX_TYPE, "st_002", "口交", 1),
+            dict(DictionaryKind.SEX_TYPE, "st_004", "自慰", 2),
+            dict(DictionaryKind.POSITION, "pos_001", "正面女上位", 0),
+            dict(DictionaryKind.POSITION, "pos_002", "背身女上位", 1),
+            dict(DictionaryKind.POSITION, "pos_003", "传教士", 2),
+            dict(DictionaryKind.POSITION, "pos_004", "跪姿后入", 3),
+            dict(DictionaryKind.LOCATION, "loc_001", "卧室", 0),
+            dict(DictionaryKind.TOY, "toy_1", "跳蛋", 0),
+        ).forEach { db.dictionaryDao().upsert(it) }
         repository = RecordRepository(db, SyncTrigger { })
-        Seeder.seed(db)
         db.partnerDao().upsert(
             PartnerEntity(
                 id = "p1",
@@ -70,6 +65,21 @@ class RecordRepositoryTest {
     fun tearDown() {
         db.close()
     }
+
+    private fun dict(
+        kind: DictionaryKind,
+        id: String,
+        name: String,
+        sort: Int,
+    ) = DictionaryEntity(
+        kind = kind.key,
+        id = id,
+        name = name,
+        nameKey = dictionaryNameKey(name),
+        sortOrder = sort,
+        createdAt = base,
+        updatedAt = base,
+    )
 
     @Test
     fun save_writes_record_and_all_cross_refs() = runBlocking {
@@ -86,6 +96,7 @@ class RecordRepositoryTest {
                 partnerIds = listOf("p1"),
                 sexTypeIds = listOf("st_001"),
                 positionIds = listOf("pos_003"),
+                toyIds = listOf("toy_1"),
                 locationIds = listOf("loc_001"),
             ),
         )
@@ -103,6 +114,7 @@ class RecordRepositoryTest {
         assertEquals(listOf("阴道性交"), rows[0].typeList)
         assertEquals(listOf("卧室"), rows[0].locationList)
         assertEquals(listOf("传教士"), rows[0].positionList)
+        assertEquals(1, rows[0].toyCount)
         assertEquals("🔥", rows[0].emoji)
     }
 
@@ -141,6 +153,7 @@ class RecordRepositoryTest {
                 partnerIds = listOf("p1"),
                 sexTypeIds = listOf("st_001"),
                 positionIds = listOf("pos_003"),
+                toyIds = listOf("toy_1"),
                 locationIds = listOf("loc_001"),
             ),
         )
@@ -154,6 +167,7 @@ class RecordRepositoryTest {
         assertEquals(listOf("p1"), draft.partnerIds)
         assertEquals(listOf("st_001"), draft.sexTypeIds)
         assertEquals(listOf("pos_003"), draft.positionIds)
+        assertEquals(listOf("toy_1"), draft.toyIds)
         assertEquals(listOf("loc_001"), draft.locationIds)
     }
 
@@ -179,6 +193,46 @@ class RecordRepositoryTest {
         val row = repository.observeBetween(base - day, base + day).first().single()
         assertEquals("悬空 id 被过滤，只留下仍存在的类型", listOf("阴道性交"), row.typeList)
         assertTrue("地点全被过滤时列表为空", row.locationList.isEmpty())
+    }
+
+    @Test
+    fun dictionary_ids_are_scoped_by_kind() = runBlocking {
+        // 合并成一张表后，同一个 id 可以在不同 kind 下各有一行；关联必须按 kind 区分。
+        db.dictionaryDao().upsert(dict(DictionaryKind.SEX_TYPE, "shared", "共享类型", 9))
+        db.dictionaryDao().upsert(dict(DictionaryKind.LOCATION, "shared", "共享地点", 9))
+
+        val id = repository.save(
+            RecordDraft(
+                timestamp = base,
+                // loc_001 是地点，不应被当成类型；shared 在类型和地点各有一份。
+                sexTypeIds = listOf("loc_001", "shared"),
+                locationIds = listOf("shared"),
+            ),
+        )
+
+        val row = repository.observeBetween(base - day, base + day).first().single { it.record.id == id }
+        assertEquals(listOf("共享类型"), row.typeList)
+        assertEquals(listOf("共享地点"), row.locationList)
+    }
+
+    @Test
+    fun soft_deleted_dictionary_item_keeps_plain_name_in_history() = runBlocking {
+        val id = repository.save(RecordDraft(timestamp = base, sexTypeIds = listOf("st_001")))
+
+        db.dictionaryDao().softDelete(DictionaryKind.SEX_TYPE.key, "st_001", System.currentTimeMillis())
+
+        val row = repository.observeBetween(base - day, base + day).first().single()
+        assertEquals("历史字典项只显示原名，不加已删除后缀", listOf("阴道性交"), row.typeList)
+
+        val draft = repository.loadDraft(id)!!
+        assertEquals(listOf("st_001"), draft.sexTypeIds)
+
+        repository.save(draft.copy(notes = "改个备注"))
+        assertEquals(
+            "编辑旧记录后，已软删项的关联仍应保留",
+            listOf("st_001"),
+            db.recordDao().dictionaryIds(id, DictionaryKind.SEX_TYPE.key),
+        )
     }
 
     @Test

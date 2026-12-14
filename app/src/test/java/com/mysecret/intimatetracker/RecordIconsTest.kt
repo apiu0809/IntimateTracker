@@ -26,9 +26,10 @@ class RecordIconsTest {
     }
 
     @Test
-    fun `deleted type keeps its icon`() {
-        assertEquals("👅", RecordIcons.derive(null, listOf("口交（已删除）"), false, null, null).first())
-        assertEquals("🖐️", RecordIcons.derive(null, listOf("自慰（已删除）"), false, null, null).first())
+    fun `deleted type keeps its icon without a deleted suffix`() {
+        // 字典项在历史记录里只显示原名，图标映射直接按名字匹配
+        assertEquals("👅", RecordIcons.derive(null, listOf("口交"), false, null, null).first())
+        assertEquals("🖐️", RecordIcons.derive(null, listOf("自慰"), false, null, null).first())
     }
 
     @Test

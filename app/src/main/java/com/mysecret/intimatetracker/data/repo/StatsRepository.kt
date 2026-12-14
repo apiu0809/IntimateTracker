@@ -2,8 +2,11 @@ package com.mysecret.intimatetracker.data.repo
 
 import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.CountItem
-import com.mysecret.intimatetracker.data.db.IdLabel
-import com.mysecret.intimatetracker.domain.withDeletedMarker
+import com.mysecret.intimatetracker.data.db.DictionaryEntity
+import com.mysecret.intimatetracker.data.db.DictionaryRefRow
+import com.mysecret.intimatetracker.data.db.KindIdLabel
+import com.mysecret.intimatetracker.domain.dictionaryNameKey
+import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import kotlinx.coroutines.flow.first
 import java.util.Locale
 import javax.inject.Inject
@@ -86,29 +89,37 @@ class StatsRepository @Inject constructor(
         val ratedCount = dao.protectionRisked(from, to, partnerId, soloOnly)
         val protectedCount = dao.protectionUsed(from, to, partnerId, soloOnly)
 
-        // 统计走「历史真相」：已删除的字典项仍参与排行，名字后加「（已删除）」；
-        // 已彻底删除（物理删行）的项用关联快照补名，排行与分母都不缩水。
-        val typeNames = historyNames(
-            db.sexTypeDao().all().associate { it.id to it.name.withDeletedMarker(it.deletedAt != null) },
-            db.recordDao().sexTypeHistoryLabels(),
+        // 统计走「历史真相」：字典项即使软删/彻底删除也仍参与排行；
+        // 彻底删除后名字来自关联快照。展示不标「（已删除）」；同名旧项与新项按归一化名字合并。
+        val dictionary = db.dictionaryDao().all()
+        val dictionaryByKind = dictionary.groupBy { it.kind }
+        val historyLabels = db.recordDao().dictionaryHistoryLabels().groupBy { it.kind }
+        val dictionaryRefs = dao.dictionaryRefs(from, to, partnerId, soloOnly).groupBy { it.kind }
+        val typeStat = collectDictionary(
+            rows = dictionaryRefs[DictionaryKind.SEX_TYPE.key].orEmpty(),
+            current = dictionaryByKind[DictionaryKind.SEX_TYPE.key].orEmpty(),
+            history = historyLabels[DictionaryKind.SEX_TYPE.key].orEmpty(),
         )
-        val locationNames = historyNames(
-            db.locationDao().all().associate { it.id to it.name.withDeletedMarker(it.deletedAt != null) },
-            db.recordDao().locationHistoryLabels(),
+        val locationStat = collectDictionary(
+            rows = dictionaryRefs[DictionaryKind.LOCATION.key].orEmpty(),
+            current = dictionaryByKind[DictionaryKind.LOCATION.key].orEmpty(),
+            history = historyLabels[DictionaryKind.LOCATION.key].orEmpty(),
         )
-        val positionNames = historyNames(
-            db.positionDao().all().associate { it.id to it.name.withDeletedMarker(it.deletedAt != null) },
-            db.recordDao().positionHistoryLabels(),
+        val positionStat = collectDictionary(
+            rows = dictionaryRefs[DictionaryKind.POSITION.key].orEmpty(),
+            current = dictionaryByKind[DictionaryKind.POSITION.key].orEmpty(),
+            history = historyLabels[DictionaryKind.POSITION.key].orEmpty(),
         )
-        val toyNames = historyNames(
-            db.toyDao().all().associate { it.id to it.name.withDeletedMarker(it.deletedAt != null) },
-            db.recordDao().toyHistoryLabels(),
+        val toyStat = collectDictionary(
+            rows = dictionaryRefs[DictionaryKind.TOY.key].orEmpty(),
+            current = dictionaryByKind[DictionaryKind.TOY.key].orEmpty(),
+            history = historyLabels[DictionaryKind.TOY.key].orEmpty(),
         )
-        val partnerNames = db.partnerDao().all().associate { it.id to it.name }
+        val filledLocations = locationStat.filled
+        val filledPositions = positionStat.filled
+        val filledToys = toyStat.filled
 
-        val withLocation = dao.recordsWithLocation(from, to, partnerId, soloOnly)
-        val withPosition = dao.recordsWithPosition(from, to, partnerId, soloOnly)
-        val withToy = dao.recordsWithToy(from, to, partnerId, soloOnly)
+        val partnerNames = db.partnerDao().all().associate { it.id to it.name }
 
         val weekdayRows = dao.weekdayCounts(from, to, partnerId, soloOnly).associate { it.weekday to it.count }
         val weekdays = (0..6).map { index ->
@@ -129,10 +140,10 @@ class StatsRepository @Inject constructor(
             partnerOrgasm = orgasm.count.orZero(),
             avgMyOrgasm = round1(orgasm.total.orZero(), total),
             avgPartnerOrgasm = round1(orgasm.count.orZero(), nonSolo),
-            types = named(dao.typeCounts(from, to, partnerId, soloOnly), typeNames, total),
-            locations = named(dao.locationCounts(from, to, partnerId, soloOnly), locationNames, withLocation),
-            positions = named(dao.positionCounts(from, to, partnerId, soloOnly), positionNames, withPosition),
-            toys = named(dao.toyCounts(from, to, partnerId, soloOnly), toyNames, withToy),
+            types = namedDictionary(typeStat, total),
+            locations = namedDictionary(locationStat, filledLocations),
+            positions = namedDictionary(positionStat, filledPositions),
+            toys = namedDictionary(toyStat, filledToys),
             initiators = named(
                 dao.initiatorCounts(from, to, partnerId, soloOnly),
                 INITIATOR_LABELS,
@@ -140,15 +151,76 @@ class StatsRepository @Inject constructor(
             ),
             weekdays = weekdays,
             filledTypes = total,
-            filledLocations = withLocation,
-            filledPositions = withPosition,
-            filledToys = withToy,
+            filledLocations = filledLocations,
+            filledPositions = filledPositions,
+            filledToys = filledToys,
             monthActivities = dao.monthCounts(from, to, partnerId, soloOnly).map { MonthPoint(it.month, it.count) },
             monthDurations = dao.monthDurations(from, to, partnerId, soloOnly).map { MonthPoint(it.month, it.count) },
             monthOrgasms = dao.monthOrgasms(from, to, partnerId, soloOnly).map { MonthPoint(it.month, it.count) },
             partnerActivities = named(dao.observePartnerActivity(from, to, partnerId, soloOnly).first(), partnerNames, total),
         )
     }
+
+    private data class DictionaryStat(
+        val names: Map<String, String>,
+        val counts: Map<String, Int>,
+        val filled: Int,
+    )
+
+    /**
+     * 收集一个 kind 的字典统计：
+     * - [DictionaryStat.filled]：填写了该类关联的记录数（地点/姿势/玩具分母）；
+     * - 名称按归一化 key 合并；同一条记录同时关联“旧的已彻底删除同名项”和“新建同名项”时，
+     *   合并后的这一项只计 1 条记录，避免 count 大于分母；
+     * - 展示名优先取当前项名字（active > 软删），其次取关联快照里的最后已知名字。
+     */
+    private fun collectDictionary(
+        rows: List<DictionaryRefRow>,
+        current: List<DictionaryEntity>,
+        history: List<KindIdLabel>,
+    ): DictionaryStat {
+        if (rows.isEmpty()) return DictionaryStat(emptyMap(), emptyMap(), 0)
+        val currentById = current.associateBy { it.id }
+        val historyById = history.associateBy { it.id }
+        val names = HashMap<String, Pair<String, Int>>()
+        val counts = HashMap<String, Int>()
+        val seenRecords = HashSet<Pair<String, String>>()
+        val filledRecords = HashSet<String>()
+
+        rows.forEach { row ->
+            filledRecords += row.recordId
+            val currentItem = currentById[row.itemId]
+            val name = currentItem?.name
+                ?: historyById[row.itemId]?.label?.takeIf { it.isNotBlank() }
+                ?: return@forEach
+            val key = dictionaryNameKey(name)
+            if (key.isEmpty()) return@forEach
+            val priority = when {
+                currentItem == null -> 1
+                currentItem.deletedAt == null -> 3
+                else -> 2
+            }
+            val existing = names[key]
+            if (existing == null || priority > existing.second) names[key] = name to priority
+            if (seenRecords.add(row.recordId to key)) {
+                counts[key] = (counts[key] ?: 0) + 1
+            }
+        }
+        return DictionaryStat(
+            names = names.mapValues { (_, value) -> value.first },
+            counts = counts,
+            filled = filledRecords.size,
+        )
+    }
+
+    private fun namedDictionary(stat: DictionaryStat, denominator: Int): List<NamedCount> =
+        stat.counts.map { (key, count) ->
+            NamedCount(
+                name = stat.names[key] ?: key,
+                count = count,
+                percent = if (denominator <= 0) 0.0 else count * 100.0 / denominator,
+            )
+        }.sortedWith(compareByDescending<NamedCount> { it.count }.thenBy { it.name })
 
     private fun named(rows: List<CountItem>, names: Map<String, String>, denominator: Int): List<NamedCount> =
         rows.mapNotNull { row ->
@@ -160,20 +232,6 @@ class StatsRepository @Inject constructor(
                 percent = if (denominator <= 0) 0.0 else row.count * 100.0 / denominator,
             )
         }
-
-    /**
-     * 已彻底删除（物理删行）的字典项不在字典表里，用关联快照补名字并标「（已删除）」，
-     * 保证统计排行不因「彻底删除」少一项、占比分母也不变。
-     */
-    private fun historyNames(current: Map<String, String>, history: List<IdLabel>): Map<String, String> {
-        if (history.isEmpty()) return current
-        val missing = history.mapNotNull { row ->
-            if (row.id in current) return@mapNotNull null
-            val name = row.label?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            row.id to name.withDeletedMarker(true)
-        }
-        return if (missing.isEmpty()) current else current + missing.toMap()
-    }
 
     private fun Int?.orZero(): Int = this ?: 0
 

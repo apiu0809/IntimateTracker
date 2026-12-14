@@ -3,8 +3,6 @@ package com.mysecret.intimatetracker
 import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
-import com.mysecret.intimatetracker.data.db.AppDatabase
-import com.mysecret.intimatetracker.data.db.Seeder
 import com.mysecret.intimatetracker.data.sync.SyncNotifications
 import com.mysecret.intimatetracker.data.sync.SyncScheduler
 import dagger.hilt.android.HiltAndroidApp
@@ -16,9 +14,6 @@ import javax.inject.Inject
 
 @HiltAndroidApp
 class TrackerApp : Application(), Configuration.Provider {
-
-    @Inject
-    lateinit var database: AppDatabase
 
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
@@ -42,7 +37,6 @@ class TrackerApp : Application(), Configuration.Provider {
         com.mysecret.intimatetracker.data.CrashLogger.install(this)
         SyncNotifications.ensureChannel(this)
         appScope.launch {
-            Seeder.seed(database)
             // 启动时按当前设置恢复周期任务；已存在则保留原计划，避免冷启动重置
             syncScheduler.ensurePeriodic()
         }

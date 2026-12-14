@@ -5,6 +5,30 @@
 > 本文件同时是应用内「更新日志」的数据源（构建时复制进 APK assets），也是 Release notes 的唯一来源。
 > 只追加、不改写已发布的历史；日常开发无需通读，发版时新增本节即可。重大版本摘要见 [`docs/HISTORY.md`](docs/HISTORY.md)。
 
+## [1.16.0] - 2026-12-15
+
+### 新增
+
+- **字典页「恢复默认项」**：类型 / 地点 / 姿势页右上角新增手动入口（玩具没有默认项，不显示入口），只补齐当前缺失且名称未被占用的默认名：使用新 id、不复活旧 id、不重连旧记录；追加到列表末尾、不覆盖已有项与排序；同名已软删项跳过并提示可在「已删除」中恢复；同名在用项视为已占用；改过名的默认项保留改后的名字，原默认名按缺失补回新 id。提示「已补回 N 项默认项」「有 N 项因同名已删除项未补回，可在「已删除」中恢复」「默认项已齐全」
+
+### 变更
+
+- **数据库 v7：四类字典与关联合并**：性爱类型 / 姿势 / 情趣用品 / 地点合并为 `dictionary_item(kind, id, name, name_key, notes, sort_order, created_at, updated_at, deleted_at)`（主键 `(kind, id)`，唯一索引 `(kind, name_key)`）；四张字典关联表合并为 `record_dictionary_ref(record_id, kind, item_id, label)`（主键 `(record_id, kind, item_id)`，只对 `record` 级联，不挂字典外键；关联行与 `label` 快照保留）。旧四表 / 四关联由 `MIGRATION_6_7` 搬运后删除，同时移除 `tombstone`、`is_builtin`、`sex_type.emoji`；全部字典行、排序、备注、软删状态与 `label` 快照保留。v6→v7 要求同一类内没有归一化同名项（含已删除；旧版曾允许「仍要新建 / 仍然保存」强制同名），若存量库存在则迁移明确失败、不静默合并或改名
+- **默认项只在首次建库写入**：首次安装（Room `onCreate` / `DefaultDictionaryCallback`）写入 10 个性爱类型、16 个地点、12 个姿势、0 个情趣用品；启动、升级、重启、恢复备份都不再 seed，旧的启动种子与旧内置清理逻辑一并移除。旧库里的在用 / 已软删 / 已彻底删除内置项原样保留，不再自动增删。清空所有数据后字典为空，重启仍为空（只有重建数据库才会再次写入默认项）
+- **名称规则：同类内唯一覆盖在用 + 已删除**：归一化为 `trim + lowercase`，DB 唯一索引 + 仓库事务查重双重保证；软删不释放名称，彻底删除物理删行后才释放；不同类之间允许同名（也允许相同 id）。新增命中在用同名只给「去编辑它 / 取消」，命中已删除同名只给「恢复它 / 取消」（「恢复它」复用旧 id，非空备注写回、留空保留旧备注）；编辑未改名不查重，改名命中任何现存项都阻止保存（只给「返回修改」）；字典不再提供「仍要新建 / 仍然保存」（伴侣保留既有重名确认流程）
+- **历史展示：字典项只显示名字，不再标「（已删除）」**：记录列表 / 日历 / 详情 / 统计中，字典名字优先取当前项名，父行被彻底删除后回退到 `record_dictionary_ref.label` 快照；软删与彻底删除都保留关联与快照；彻底删除后重建同名项（新 id）不会串到旧记录，旧记录继续显示旧快照里的名字。统计按归一化名字合并同名项（旧项 + 同名新项算一行、计数相加），类型分母仍为全部记录、地点 / 姿势 / 玩具分母仍为有该关联的记录数，口径不变；伴侣仍保留「（已删除）/（已归档）」标记与原有统计口径
+- **编辑记录与交互**：编辑记录保留已软删 / 已彻底删除但本记录已选中的字典项（幽灵选项，无「（已删除）」后缀），可取消；保存时保留旧 id 与快照，不丢关联。字典改名只在显示名变化时刷新关联 `label`，纯备注修改不刷新。字典编辑器保存 / 重名检查 / 删除确认期间不关闭，取消重名或取消删除不丢输入；空名称不可保存、空备注存 `null`；恢复软删项追加到列表末尾
+- **彻底删除不再写墓碑**：字典与伴侣的「彻底删除」只物理删行，不再写 `tombstone`；备份快照不再执行去墓碑，只清空 `settings` 表（设置走白名单文件）；`BackupManager.DELETE_ORDER / INSERT_ORDER` 更新为除 `settings` 外的 6 张业务表（`settings` 仍由白名单单独恢复）。整包恢复仍是「还原备份那一刻」：删除后生成的新备份不带回已删项，删除前的旧备份仍可带回；恢复后不自动补默认项、不清理旧内置；旧 v6（及 v1.11 起 DB v4/v5）状态包恢复时，临时库先经 `Migrations.ALL` 迁移到 v7 再整表替换
+- **代码结构**：`DictionaryKind` 移至 `domain.model`；默认项与建库回调改为 `data/db/Seed.kt` 的 `DefaultDictionarySeeder` / `DefaultDictionaryCallback`；`DictionaryRepository` 返回 `DictionaryWriteResult`（`Saved` / `NameTaken` / `InvalidName` / `NotFound`），并提供 `restoreDefaults`；`RecordDao` 改用 `linkDictionary` / `dictionaryLinkRows` / `dictionaryLinkNames` 等；`StatsDao.dictionaryRefs` 一次取回关联行，仓库按归一化名字合并同名项并按记录去重（避免同记录同时挂旧/新同名项时百分比超过 100%）
+
+### 验证
+
+- 测试随 v7 重构同步更新：`MigrationTest` 增加 v6→v7 数据搬运与旧表 / 墓碑移除断言；`DatabaseTest`、`DictionaryRepositoryTest`、`DictionaryViewModelTest`、`DictionaryNamesTest`、`RecordRepositoryTest`、`StatsGoldenTest`、`StatsMergeDedupTest`、`HistoryTruthPurgeTest`、`DeletedItemsConsistencyTest`、`BackupFlowTest`、`ClearAllDataTest`、`SeedDataTest` 等按新表、新名称规则与恢复默认项改写，并覆盖首次建库默认项、清空后字典为空、彻底删除后重建同名与统计按名合并、旧 v6 备份迁移恢复、恢复后不补默认项等场景
+- 数据层改动运行 `MigrationTest`；常规验证运行 `testDebugUnitTest` / `assembleDebug` / `lintDebug` / `connectedDebugAndroidTest`。测试类与用例数量随版本更新，结果以实际运行与发版记录为准
+- 文档同步更新：`docs/ARCHITECTURE.md`、`docs/DB_MIGRATION.md`、`docs/备份重构-实现说明.md`、`README.md`、`TASK_STATE.md`
+- 2026-12-14 本地验证：`testDebugUnitTest` 129/129、`assembleDebug`、`assembleRelease`、`lintDebug` 通过；Pixel_10_Pro 模拟器（Android 17 / x86_64）全量仪器测试 123/123 通过；模拟器手测了首装默认项、「恢复默认项」、新增/重名「去编辑它/恢复它」、取消保留输入、删除确认取消、软删后重名恢复
+- 2026-12-15 真机 24129PN74C（Android 17）验证：v1.15.3（versionCode 70 / DB v6）覆盖安装 v1.16.0（71 / DB v7）成功；原有 4 个伴侣、3 条记录（1 条在用 + 2 条软删）、自定义位置 `V6Keep`、软删位置「双腿抬高」、记录关联与 `label` 全部保留；真机导出库 `PRAGMA user_version=7`，旧四表 / 四关联 / tombstone 不存在；清空所有数据后字典为空、清空不崩溃；手动「恢复默认项」只补回 12 个姿势并提示，重启后其他字典仍为空、不自动补种；用升级前导出的 v6 备份 `IntimateTracker-20261215-0002.zip` 本地恢复成功（1 条在用记录、0 张照片），恢复后库为 v7、字典与关联数据一致
+
 ## [1.15.3] - 2026-11-30
 
 ### 修复

@@ -1,4 +1,4 @@
-# 当前实现规格（v1.15.1）
+# 当前实现规格（v1.16.0 · DB v7）
 
 > 本文件是**当前版本唯一的开发规格**，替代已退役的 `prd.md` / `prd-v1.1.md`。
 > 代码与测试是最终事实来源；本文只记录跨文件才能看出来的结构、口径与不变量。
@@ -10,7 +10,7 @@
 - 数据只存本机；可选的 WebDAV 备份是**单设备、单向备份**，不做多设备合并。
 - 不存、不算、不显示卡路里。
 - 仅简体中文：只有 `res/values/strings.xml`，不新增 `values-*`，不做应用内语言切换。
-- 历史真相：删除伴侣/字典项不删除历史关联；关联行带名字快照，彻底删除后仍显示「（已删除）」。
+- 历史真相：删除伴侣/字典项不删除历史关联，关联行带名字快照。字典项在记录 / 日历 / 详情 / 统计中只显示名字（不再标「（已删除）」）；伴侣仍保留「（已删除）」/「（已归档）」标记。**字典/伴侣的「彻底删除」只是物理删行（字典名称随之释放），不再写墓碑。**
 
 ## 2. 技术栈与模块
 
@@ -27,43 +27,65 @@
 
 ```
 com.mysecret.intimatetracker
-├── data/db        Entity / DAO / AppDatabase / Migrations / Seed
+├── data/db        Entity / DAO / AppDatabase / Migrations / Seed（默认项与建库回调）
 ├── data/repo      Record / Partner / Dictionary / Stats / Settings / Photo / Export
 ├── data/sync      BackupManager / SnapshotBuilder / BackupArchive / BackupCrypto /
 │                  BackupRetention / SettingsBackup / SyncScheduler / SyncWorker
-├── domain         枚举 / 节奏计算 / 图标规则 / 筛选口径 / 中文日历 / 主题偏好
+├── domain         枚举 / 字典名称归一化 / 节奏计算 / 图标规则 / 筛选口径 / 中文日历 / 主题偏好
 ├── ui             calendar / record / history / stats / partner / dictionary /
 │                  more / prefs / lock / sync / theme / component / navigation
 └── di             Hilt 模块
 ```
 
-## 3. 数据模型（Room v6，14 张表）
+## 3. 数据模型（Room v7，7 张表）
 
-9 张主表：`partner`、`sex_type`、`position`、`toy`、`location`、`record`、`photo`、`settings`、`tombstone`；
-5 张关联表：`record_{partner,sex_type,position,toy,location}_cross_ref`。
+| 表 | 作用 | 主键 / 关键约束 |
+|---|---|---|
+| `partner` | 伴侣 | PK `id`；`deleted_at` 软删、`is_archived` 归档 |
+| `dictionary_item` | 四类字典统一表（`kind` = `sex_type` / `position` / `toy` / `location`） | PK `(kind, id)`；UNIQUE `(kind, name_key)`；索引 `(kind, deleted_at, sort_order)` |
+| `record` | 记录 | PK `id`；索引 `timestamp`、`updated_at`；`is_solo` 表示没有伴侣关联 |
+| `photo` | 记录照片 | PK `id`；FK `record_id → record.id` CASCADE；索引 `record_id` |
+| `settings` | 键值设置 | PK `key` |
+| `record_partner_cross_ref` | 记录↔伴侣关联 + 名字快照 | PK `(record_id, partner_id)`；FK `record_id → record.id` CASCADE；索引 `record_id`、`partner_id` |
+| `record_dictionary_ref` | 记录↔字典项关联 + 名字快照 | PK `(record_id, kind, item_id)`；FK `record_id → record.id` CASCADE；索引 `record_id`、`(kind, item_id)` |
+
+- `dictionary_item` 字段：`kind`、`id`、`name`、`name_key`、`notes`、`sort_order`、`created_at`、`updated_at`、`deleted_at`。没有 `is_builtin` / `emoji`；默认项与自建项完全同构。
+- `record_dictionary_ref` 字段：`record_id`、`kind`、`item_id`、`label`。`kind` 与 `item_id` 一起定位字典行；**不挂指向 `dictionary_item` 的外键**，所以字典项被彻底删除不会级联掉历史关联。
+- `record_partner_cross_ref` 字段：`record_id`、`partner_id`、`label`；同样不挂指向 `partner` 的外键。
 
 关键不变量：
 
-1. **主表软删**：`deleted_at != null` 即软删；业务查询默认过滤。彻底删除是物理删行 + 写 `tombstone`。
-2. **关联表只对 `record` 级联**，不再对伴侣/字典挂外键；每行带 `label` 名字快照。改名时同事务刷新快照。
+1. **主表软删**：`deleted_at != null` 即软删，业务查询默认过滤。彻底删除是物理删行；v7 起没有 `tombstone` 表，彻底删除不再写墓碑。
+2. **关联表只对 `record` 级联**：删记录才级联清关联；伴侣/字典项被彻底删除时，关联行与 `label` 名字快照保留。记录 / 详情 / 统计展示字典名字时优先取当前项名，父行不存在则回退到 `label`。
 3. **禁止 `INSERT OR REPLACE` 写既有行**：SQLite 会先物理删行再插入，触发 `record` 级联，导致照片/关联丢失。统一用 Room `@Upsert` / `@Update`。
 4. `record.is_solo = 1` 表示没有任何伴侣关联；一个人 = 没有伴侣，不再按类型名判断。
-5. 软删/彻底删除的项在统计与历史中保留，名字标「（已删除）」；统计分母不因删除缩水。
-6. `partner` 归档（`is_archived=1`）不等于删除：历史记录照常显示，筛选项保留并标「（已归档）」。
-7. v6 已删除无业务入口的 `template`、`sync_meta`、`is_hidden` 与 `partner_orgasm_count`；不再保留“仅为兼容旧版”的 schema。
+5. **历史展示与统计**：字典项在记录列表 / 日历 / 详情 / 统计中只显示名字（当前项名优先，彻底删除后回退到快照），**不再加「（已删除）」后缀**；软删与彻底删除都保留关联与 `label` 快照；彻底删除后重建同名新 id 时，旧记录仍按旧 id 显示它自己的最后已知名字。统计按归一化名字合并同名项（旧项 + 同名新项算一行），分母不因删除缩水。伴侣仍保留「（已删除）」/「（已归档）」标记与原有统计口径（§5、§6）。
+6. **字典名称同类唯一**：覆盖在用 + 已删除；归一化为 `dictionaryNameKey(name) = name.trim().lowercase(Locale.ROOT)`，由 DB 唯一索引 `(kind, name_key)` 与仓库事务查重双重保证；彻底删除物理删行后才释放名称。不同 `kind` 之间允许同名，甚至允许相同 `id`（主键含 `kind`）。
+7. `partner` 归档（`is_archived=1`）不等于删除：历史记录照常显示，筛选项保留并标「（已归档）」。
+8. v7 已删除无业务入口/冗余 schema：`tombstone` 表、旧四张字典表（`sex_type` / `position` / `toy` / `location`）、旧四张字典关联表、`is_builtin`、`sex_type.emoji`；v6 已删 `template`、`sync_meta`、`is_hidden`、`partner_orgasm_count`。不再保留“仅为兼容旧版”的 schema。
 
-数据库版本与迁移：`AppDatabase.version = 6`，`Migrations.ALL` 覆盖 v1→v6，schema JSON 在 `app/schemas/`。
-迁移规则见 [`DB_MIGRATION.md`](DB_MIGRATION.md)。
+数据库版本与迁移：`AppDatabase.version = 7`，`Migrations.ALL` 覆盖 v1→v7，schema JSON 在 `app/schemas/`（当前导出到 `7.json`）。
+`DatabaseModule.provideDatabase` 固定配置 `.addMigrations(*Migrations.ALL)`、`.addCallback(DefaultDictionaryCallback)` 与 `.setInMemoryTrackingMode(false)`，三者都不要删。迁移规则见 [`DB_MIGRATION.md`](DB_MIGRATION.md)。
 
-### 种子数据（首启与升级补齐）
+### 默认项与「恢复默认项」
 
-| 字典 | 数量 | 规则 |
+| 字典 | 首次建库写入 | 字典页「恢复默认项」 |
 |---|---|---|
-| 性爱类型 | 10 | 表为空时写入；新 id 幂等补齐；墓碑项不复活 |
-| 地点 | 16 | 按 id 补齐缺失项；旧内置项软删；同名在用自建项跳过；不覆盖排序 |
-| 姿势 | 12 | 同上；无「强度」字段 |
+| 性爱类型 | 10 项 | 有入口 |
+| 地点 | 16 项 | 有入口 |
+| 姿势 | 12 项 | 有入口 |
+| 情趣用品 | 0 项 | 无入口（没有默认项） |
 
-种子只增不覆盖：用户自建、同名、已软删、已彻底删除（墓碑）的项都不会被种子改写或复活。
+- **只在首次建库写入**：`DefaultDictionaryCallback.onCreate` 调用 `DefaultDictionarySeeder.seed`，在数据库文件第一次创建时写入上表默认项；id 用新 UUID，无 `is_builtin`，备注为空，序号 1..N。启动、升级、重启、恢复备份、清空数据后都不会再自动 seed；旧的启动 `Seeder` 与旧内置清理逻辑已全部删除。
+- **升级不增删旧内置**：旧库（v6 及更早）的字典行经 `MIGRATION_6_7` 原样搬运——在用的继续在用，软删的留在「已删除」，已彻底删除的保持不存在；不再自动补当前默认列表里的缺失项，也不自动清理旧列表里的历史内置项。
+- **清空所有数据后字典为空**：`ExportManager.clearAll()` 清空全部业务表但不删除数据库文件，Room `onCreate` 不会重新触发；重启后仍为空。只有卸载重装 / 清除应用数据 / 删除数据库文件后重新建库，才会再次写入默认项。
+- **恢复默认项**：字典页右上角入口（仅 `DefaultDictionaries.hasDefaults(kind)` 为真的类型 / 地点 / 姿势显示）。`DictionaryRepository.restoreDefaults` 在事务中补齐**缺失且名称未被占用**的默认名：
+  - 用新 UUID id 创建，不复活旧 id、不重连旧记录；
+  - 追加到当前列表末尾（取最大 `sort_order` 递增），不覆盖已有项与排序；
+  - 同名在用项视为已占用（静默跳过）；同名**已软删**项也占名，跳过并计入 `DefaultsResult.skippedDeleted`，界面提示可在「已删除」中恢复；
+  - 已改名的默认项保留改后的名字；其原默认名若已不存在，视为缺失并补一项新 id 的默认项；
+  - 返回 `DefaultsResult(added, skippedDeleted)`；提示文案为「已补回 N 项默认项」「有 N 项因同名已删除项未补回，可在「已删除」中恢复」「默认项已齐全」。
+- 测试/临时库若需要默认项，必须显式加 `.addCallback(DefaultDictionaryCallback)`；`BackupManager` 打开恢复临时库时故意不加，所以恢复不会补默认项。
 
 ## 4. 记录与筛选
 
@@ -72,8 +94,9 @@ com.mysecret.intimatetracker
 字段顺序：记录图标 → 照片 → 伴侣 → 主动方 → 时长 → 满意度 → 类型 → 情趣用品 → 地点 → 姿势 → 防护措施 → 你的高潮 → 伴侣的高潮 → 备注。
 
 - 时间：日期 + 时分在同一个弹窗选择（自绘 7 列月历 + 时/分滚轮；含农历、节气、节日），写入本地时间戳。
-- 伴侣：多选；不选 = 一个人。编辑时保留已软删/已归档/已彻底删除的历史选项并标「（已删除）」。
-- 图标：记录级 emoji 优先；否则类型 emoji；一个人且没选类型时兜底 🖐️。
+- 伴侣：多选；不选 = 一个人。编辑时保留已软删 / 已归档 / 已彻底删除的历史选项；已删除（含彻底删除的幽灵项）标「（已删除）」，已归档只保留选项、不加标记。
+- 字典项：类型 / 情趣用品 / 地点 / 姿势。新建记录只列在用项；编辑记录额外保留已软删项与本记录已选中、但父行已彻底删除的幽灵项（用 `label` 快照补出）。已选中的已删 / 幽灵字典项只显示名字，不加「（已删除）」后缀；取消勾选并保存才会解除关联，保存本身保留旧 id 与快照，不丢关联。
+- 图标：记录级自定义图标优先；否则按类型名映射图标（`RecordIcons.TYPE_ICONS`，如 自慰 / 指交 / BDSM / 口交）；一个人且没选类型时兜底 🖐️。类型表不再存 emoji；已删 / 已彻底删除的类型按保留的（快照）名字照常映射图标。
 - 照片：系统多选（每条记录最多 3 张），长边 ≤2048、JPEG 85，落 `filesDir/images/yyyy/MM/`，`photo` 行参与备份。
 - 简化输入：表单内底部弹层，14 个开关；至少保留 2 个字段；设置键 `form.field.<key>.visible`。
 
@@ -81,7 +104,8 @@ com.mysecret.intimatetracker
 
 - 自绘月历，`HorizontalPager` 左右翻月；有记录的日期高亮并显示最多 2 个图标。
 - 筛选维度只有「谁」：一个人 + 多选伴侣，组内 OR；面板顶部固定展示 5 个颜色参考块与「未筛选 / 已选 X/5」。颜色按勾选顺序分配槽位（勾选时取最小空闲槽，取消只释放自己那一格、其它不变，重选拿新空闲槽），5 色即上限：选满后未选项置灰，取消即恢复；「一个人」也占一个槽位。月历环色按槽位取，同一天命中多个已选项时先选的赢。
-- 选中日列表跟随筛选；空态区分「这天没有记录」与「没有符合筛选的记录」。
+- 筛选面板保留已删除 / 已归档伴侣：软删标「（已删除）」、归档标「（已归档）」；彻底删除的伴侣从筛选里剔除。
+- 选中日列表跟随筛选；空态区分「这天没有记录」与「没有符合筛选的记录」。列表里的字典名字只显示名字，伴侣仍带「（已删除）」标记。
 - 节奏卡：距上次天数 / 上次记录 / 通常间隔 / 最长间隔 + 进度环；点击看星期分布与设置。
 - 节奏设置 7 项：配色、中性上限、长间隔阈值、周单位、只算与伴侣、统计范围天数、显示最长间隔。
 
@@ -89,6 +113,7 @@ com.mysecret.intimatetracker
 
 - 左滑「活动 / 相册」：活动按月 → 日分组；相册 3 列网格 + 大图预览/删除。
 - 筛选：开始/结束日期 + 谁（一个人/多选伴侣）；筛选按钮带已选数量角标；起止冲突自动清另一端；活动与相册共用同一筛选结果。
+- 记录行 / 详情 / 日历的字典名字走历史真相规则（§3 不变量 5）：只显示名字、不加「（已删除）」；彻底删除后重建的同名旧项与新项在统计里合并。
 
 ## 5. 统计
 
@@ -97,22 +122,50 @@ com.mysecret.intimatetracker
 - 期间：最近 7 天 / 最近 30 天 / 逐月比较 / 逐年比较 / 自订比较 / 全部时间；比较模式会取紧邻的等长上一区间，总览卡显示增减值。
 - 总览 11 张卡：活动、伴侣人数、一个人、平均满意度、平均时长、总时长、防护措施、高潮、高潮（伴侣）、平均高潮次数、平均高潮次数（伴侣）。
 - 百分比分母：类型 = 全部记录；地点/姿势/情趣用品 = 有该关联的记录数；主动方 = 已填主动方的记录；防护 = 有伴侣且填了「有/没有」的记录（「不确定」不进分母）。
-- 伴侣人数与排行排除已删/已归档伴侣；记录里的归档伴侣照常显示。
+- 字典排行（`StatsRepository` + `StatsDao.dictionaryRefs`）：
+  - `dictionaryRefs` 返回过滤后的 `(kind, recordId, itemId)` 关联行；仓库把 item 映射为展示名（在用当前项 > 已软删当前项 > 关联 `label` 快照），按 `dictionaryNameKey` 归一化名字合并，并按 `(recordId, nameKey)` 对**记录**去重：同一条记录同时关联「旧的已彻底删除同名项」和「新建同名项」时，合并后的这一项只计 1 条记录，避免 count 大于分母 / 百分比超过 100%；`itemId` 与快照都取不到名字的脏关联不计入排行。
+  - 分母口径不变，且不因字典项软删/彻底删除缩水：类型 = 全部记录；地点/姿势/玩具 = 有该 kind 关联的记录数（同一批 `dictionaryRefs` 里按 `recordId` 去重得到，不另发查询）。
+  - 彻底删除旧项后重建同名项（新 id）会合并为一行；若新项之后改成别的名字，旧项快照与新项名字按各自归一化名分别成行。
+- 伴侣人数与排行排除已删/已归档伴侣；记录里的归档伴侣照常显示、已删伴侣标「（已删除）」。
 - 统计口径固定在 `StatsRepository` / `StatsDao`，黄金用例在 `app/src/androidTest/.../StatsGoldenTest.kt`。
 
 ## 6. 伴侣与字典
 
-- 伴侣：9 种关系（随性关系/配偶/女朋友/情人/朋友/前任/同事/陌生人/其他）、性别、备注、头像（512px）。
-- 伴侣列表分「活跃 / 已归档 / 已删除」；恢复时自动取消归档；彻底删除只删伴侣本身，历史关联与名字快照保留。
-- 字典四类（类型/地点/姿势/情趣用品）同一套页面：平铺卡片、行尾手柄拖动排序、新增/编辑/删除/恢复/彻底删除、重名检查（含已删除项）。
-- 当前没有「显示/隐藏」和「姿势强度」；不要按旧文档恢复这两个功能。
-- 种子清理只处理内置 id；用户数据不会被批量改写。
+### 6.1 伴侣
+
+- 9 种关系（随性关系/配偶/女朋友/情人/朋友/前任/同事/陌生人/其他）、性别、备注、头像（512px）。
+- 伴侣列表分「活跃 / 已归档 / 已删除」；恢复时自动取消归档；彻底删除只物理删伴侣本身（不再写墓碑），历史关联与名字快照保留，历史记录 / 详情里仍标「（已删除）」。
+- 重名确认保留既有流程：新增命中在用同名可「仍要新建」、编辑命中同名可「仍然保存」、命中已删除同名可「恢复它」；「仍要新建 / 仍然保存」只用于伴侣，不再用于字典。
+
+### 6.2 字典（四类统一）
+
+- 四类（性爱类型 / 地点 / 姿势 / 情趣用品）同一套页面与仓库：平铺卡片、行尾手柄拖动排序、新增 / 编辑 / 软删 / 恢复 / 彻底删除；底部「已删除」折叠区列出软删项（可恢复 / 彻底删除）；在用项为空但已删除区非空时仍显示「已删除」区。
+- 排序：`reorder` 把当前在用列表重写为 1..N；软删项保留旧序号；恢复（含「恢复它」）把序号追加到末尾，位置可预期。
+- 名称与备注：名称必填（trim 后为空不可保存）；备注空白存 `null`。
+- 名称规则：
+  - 同类内唯一，覆盖**在用 + 已删除**；归一化 `dictionaryNameKey` = trim + lowercase（`Locale.ROOT`）；DB 唯一索引 `(kind, name_key)` 兜底，仓库在 `withTransaction` 内查重，并把唯一约束异常翻译为 `NameTaken`。
+  - 不同类之间允许同名（如「情趣用品」可同时是类型与玩具分类名），也允许不同 kind 使用相同 id；关联表主键含 `kind`，不会串类。
+  - **软删不释放名称**；彻底删除物理删行后才释放，之后可新建同名项（新 id）。
+  - 新增命中同名：
+    - 在用项：弹窗「已有「X」，是否改为编辑它？」，只有「去编辑它」/「取消」，不提供「仍要新建」；选「去编辑它」会切到已有项的编辑（本次新增草稿不再保留）；
+    - 已删除项：弹窗提示该名称仍被已删除项占用，只有「恢复它」/「取消」。选择「恢复它」复用旧 id、清软删并追加到末尾，把本次输入的非空备注写回，留空则保留旧备注；名称可更新为同一归一化 key 下的显示写法（大小写 / 首尾空格）。
+  - 编辑改名：`name_key` 未变（只改备注，或只改大小写/首尾空格）不查重；`name_key` 变化时查重，命中任何现存项（在用或已删除）都阻止保存——命中在用提示换名、命中已删除提示先恢复或彻底删除它，只提供「返回修改」；不再提供「仍然保存」。
+  - 「改名只在显示名变化时刷新 `label`」：字典改名（含「恢复它」时显示名改变）在同一事务里刷新该 id 所有 `record_dictionary_ref.label`；只改备注不刷新。保存记录时还会按「当前项名优先、旧快照兜底」重写该记录各关联的 `label`。
+- 删除 / 恢复 / 彻底删除：
+  - 编辑弹窗里的「删除」是软删：`deleted_at` 置位，仍在「已删除」区，占名；记录关联与快照保留。
+  - 「已删除」区的「彻底删除」是物理删行：不再写墓碑；关联行与 `label` 快照保留（历史记录 / 详情 / 统计仍显示最后已知名字）；名称释放。
+  - 仓库 `DictionaryRepository.purge` 对在用项同样生效（按 `kind + id` 物理删行）；界面只在「已删除」区提供入口。
+  - 「已删除」区的「恢复」清 `deleted_at` 并把序号追加到末尾；直接恢复不会改名称与备注（旧备注保留）。
+  - 彻底删除后重建同名新 id 时，旧记录仍指向旧 id、显示旧快照；新项与旧记录不会串。统计按归一化名字把两者合并为一行（§5）。
+- 编辑交互：编辑器状态（名称 / 备注 / 当前项）放在 ViewModel；保存请求、重名检查、删除确认期间弹窗不关闭，取消重名或取消删除后输入仍在，只有保存成功才关闭。危险操作（软删 / 彻底删除）都有二次确认。
 
 ## 7. 备份与恢复（WebDAV）
 
 设计细节见 [`备份重构-实现说明.md`](备份重构-实现说明.md)，这里只记结构与约束。
 
-- 语义：**单向备份 + 整包替换恢复**；不做下载合并，不做多设备同步，不兼容旧备份布局。
+- 语义：**单向备份 + 整包替换恢复**；不做下载合并，不做多设备同步，不兼容 v1.11 之前的旧备份布局。
+  - 整包恢复 = 还原备份那一刻：删除/彻底删除之后生成的新备份里没有该项，恢复新备份不会带回；删除之前生成的旧备份仍包含该项，可以整体还原。
+  - 备份与恢复都不使用墓碑（v7 起数据库已无 `tombstone` 表）；恢复后不自动补默认项，也不清理旧内置项；备份里字典是什么就恢复成什么（空就是空）。
 - 远端：
 
   ```
@@ -121,8 +174,8 @@ com.mysecret.intimatetracker
   IntimateTracker/media/yyyy-MM/<uuid>.jpg   # 照片按文件增量，只增不改
   ```
 
-- 状态包：`manifest.properties` + `tracker.db`（`VACUUM INTO` 一致快照，去墓碑/`settings`）+ `settings.properties`（白名单）+ `avatars/`。
-- 恢复：校验哈希 → 本地 pre-restore 快照（保留 3 份）→ `ATTACH` + 单事务整表替换 → 写回白名单设置 → 补齐媒体。
+- 状态包：`manifest.properties` + `tracker.db`（`VACUUM INTO` 一致快照，仅清空 `settings` 表并 `VACUUM`；不再有墓碑表）+ `settings.properties`（白名单）+ `avatars/`。
+- 恢复：校验哈希 → Room 打开临时库（经 `Migrations.ALL`，含 v6→v7；不挂 `DefaultDictionaryCallback`）→ 本地 pre-restore 快照（保留 3 份）→ `ATTACH` + 单事务整表替换业务表（`DELETE_ORDER / INSERT_ORDER` 覆盖除 `settings` 外的 6 张表；`settings` 由白名单单独恢复）→ 写回白名单设置 → 补齐媒体。旧 v6 状态包（以及 v1.11 起 DB v4/v5 的旧包）按同一路径迁移后恢复。
 - 加密（可选）：AES-256-GCM，PBKDF2-HMAC-SHA256 120k；口令只存本机 `SecureStore`，不进包。
 - 自动备份：打开 App（15 分钟节流）/ 修改后防抖 2 分钟 / 周期（15 分钟–每天，默认 60 分钟）；可限制仅 Wi-Fi / 仅充电；只在已启用且填了地址时运行。
 - 设置白名单：`theme.*`、`form.field.*`、`rhythm.*`、`sync.auto.*`、`lock.*`、`webdav.url`、`webdav.user` 进包；`webdav.password` 等 `SECRET` 永不进包；其余默认 `DEVICE_ONLY`。
@@ -138,24 +191,27 @@ com.mysecret.intimatetracker
 
 ## 9. 测试与验证
 
-- JVM 单测：`app/src/test/`，覆盖节奏算法、图标规则、筛选口径、中文日历、备份归档/加密/保留、设置白名单、主题取色、WebDAV URL 等。
-- 仪器测试：`app/src/androidTest/`，覆盖 Room/迁移、仓库、统计黄金用例、筛选、历史真相、备份流程、WebDAV 客户端。
+- JVM 单测：`app/src/test/`，覆盖节奏算法、图标规则、筛选口径、中文日历、字典名称归一化（`DictionaryNamesTest`）、默认项数量/名称、备份归档/加密/保留、设置白名单、主题取色、WebDAV URL 等。
+- 仪器测试：`app/src/androidTest/`，覆盖 Room/迁移（含 v6→v7 搬运与旧表/墓碑移除）、字典/记录仓库与编辑器冲突交互（`DictionaryViewModelTest`）、统计黄金用例（含同名合并）、历史真相、清空、备份流程（含恢复不补默认项、旧 v6 备份迁移恢复）、筛选、WebDAV 客户端。
 - 每次改动至少运行：
 
   ```powershell
   $env:JAVA_HOME = "E:\Program Files\Android\Android Studio\jbr"
   .\gradlew.bat testDebugUnitTest --console=plain
   .\gradlew.bat assembleDebug --console=plain
+  .\gradlew.bat lintDebug --console=plain
+  .\gradlew.bat connectedDebugAndroidTest --console=plain   # 需设备/模拟器
   ```
 
 - 数据层改动必须另跑 `MigrationTest`；UI 改动建议真机/模拟器手动走一遍主路径。
-- 仪器测试数量与类名会随版本变化，以 `app/src/androidTest` 实际文件为准，不在文档里硬编码用例数。
+- 测试类与用例数量会随版本变化（v7 重构的用例与文档同步更新，结果以实际运行为准），不在文档里硬编码用例数。
 
 ## 10. 文档维护约定
 
 | 改动类型 | 必须更新 |
 |---|---|
 | 用户可见功能 / 数据模型 / 备份语义 | 本文件 + `README.md` 功能段 |
+| 字典默认项 / 名称规则 / 历史展示 / 统计口径 | 本文件 + `README.md` + `TASK_STATE.md` 不变量 |
 | 数据库 schema | 本文件 + `DB_MIGRATION.md` + 导出 schema |
 | 备份/恢复流程 | 本文件 + `备份重构-实现说明.md` |
 | 每个发布版本 | `CHANGELOG.md`（应用内更新日志与 Release notes 的唯一来源） |

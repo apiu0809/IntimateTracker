@@ -12,6 +12,7 @@ import com.mysecret.intimatetracker.data.db.RecordEntity
 import com.mysecret.intimatetracker.data.db.RecordPartnerCrossRef
 import com.mysecret.intimatetracker.data.repo.PartnerRepository
 import com.mysecret.intimatetracker.data.repo.PhotoRepository
+import com.mysecret.intimatetracker.data.repo.RecordDraft
 import com.mysecret.intimatetracker.data.repo.RecordRepository
 import com.mysecret.intimatetracker.data.repo.SettingsRepository
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
@@ -213,14 +214,26 @@ class FilterPruneTest {
     }
 
     @Test
-    fun partner_purge_removes_row_and_writes_tombstone() = runBlocking {
+    fun partner_purge_removes_row_but_keeps_record_history_link() = runBlocking {
+        val now = 1_700_000_000_000L
+        val recordId = recordRepository.save(RecordDraft(timestamp = now, partnerIds = listOf("p1")))
+        assertEquals(1, db.recordDao().partnerLinkCount("p1"))
+
         partnerRepository.delete("p1")
         partnerRepository.purge("p1")
 
+        // v7 彻底删除只物理删行，不再写墓碑：全量表与 partner 表里都不该再有它
         assertTrue("物理删除后连全量表里也没有", partnerRepository.observeAllHistory().first().isEmpty())
-        val tomb = db.tombstoneDao().all().single()
-        assertEquals("partner", tomb.tableName)
-        assertEquals("p1", tomb.rowId)
+        assertNull("partner 表里已无该行", db.partnerDao().findIncludingDeleted("p1"))
+
+        // 历史关联与名字快照必须保留（关联表只对 record 挂外键，删伴侣不应级联）
+        assertEquals("历史关联保留", 1, db.recordDao().partnerLinkCount("p1"))
+        val row = recordRepository.observeBetween(0L, Long.MAX_VALUE).first().single { it.record.id == recordId }
+        assertEquals("关联 id 不变", listOf("p1"), row.partnerIdList)
+        assertEquals("历史记录仍显示已删除伴侣", listOf("伴侣一（已删除）"), row.partnerList)
+        val ghost = db.recordDao().observeLinkRows(recordId).first().single { it.kind == "partner" }
+        assertEquals("编辑表单的幽灵选项仍能拿到最后已知名字", "p1", ghost.linkId)
+        assertEquals("伴侣一", ghost.label)
     }
 
     private fun awaitUntil(message: String, timeoutMs: Long = 3_000, condition: () -> Boolean) {

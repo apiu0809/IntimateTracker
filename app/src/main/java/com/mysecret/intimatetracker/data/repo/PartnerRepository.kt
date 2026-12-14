@@ -4,7 +4,6 @@ import androidx.room.withTransaction
 import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.PartnerDao
 import com.mysecret.intimatetracker.data.db.PartnerEntity
-import com.mysecret.intimatetracker.data.db.TombstoneEntity
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
 import com.mysecret.intimatetracker.domain.model.Gender
 import com.mysecret.intimatetracker.domain.model.RelationshipType
@@ -63,13 +62,13 @@ class PartnerRepository @Inject constructor(
         return matches.firstOrNull { it.deletedAt == null } ?: matches.firstOrNull()
     }
 
-    /** 彻底删除：物理删行 + 写墓碑，避免被远端旧备份带回来。 */
+    /**
+     * 彻底删除：物理删行，保留历史关联与名字快照。
+     *
+     * 备份是整包替换，删除之后做的备份不会带回该伴侣；删除之前做的旧备份仍可还原。
+     */
     suspend fun purge(id: String) {
-        val now = System.currentTimeMillis()
-        db.withTransaction {
-            dao.hardDelete(id)
-            db.tombstoneDao().put(TombstoneEntity(tableName = "partner", rowId = id, deletedAt = now))
-        }
+        db.withTransaction { dao.hardDelete(id) }
         syncScheduler.onLocalChange()
     }
 

@@ -1,5 +1,6 @@
 package com.mysecret.intimatetracker.ui.dictionary
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -66,6 +67,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,8 +77,9 @@ import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mysecret.intimatetracker.R
+import com.mysecret.intimatetracker.data.db.DefaultDictionaries
 import com.mysecret.intimatetracker.data.repo.DictionaryItem
-import com.mysecret.intimatetracker.data.repo.DictionaryKind
+import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import com.mysecret.intimatetracker.ui.component.AppFab
 import com.mysecret.intimatetracker.ui.component.EmptyState
 import com.mysecret.intimatetracker.ui.component.FormTextField
@@ -110,13 +113,6 @@ private fun DictionaryKind.editTitleRes(): Int = when (this) {
     DictionaryKind.LOCATION -> R.string.dict_edit_location
 }
 
-/** 弹窗的初始内容：[item] 为空表示新增。 */
-private data class EditorRequest(
-    val item: DictionaryItem? = null,
-    val name: String = "",
-    val note: String = "",
-)
-
 @Composable
 fun DictionaryScreen(
     kind: DictionaryKind,
@@ -125,11 +121,37 @@ fun DictionaryScreen(
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
     val deletedItems by viewModel.deletedItems.collectAsStateWithLifecycle()
-    var editor by remember { mutableStateOf<EditorRequest?>(null) }
+    val currentEditor = viewModel.editor
+    val conflict = viewModel.conflict
     val pendingDelete = viewModel.pendingDelete
     val motion = MaterialTheme.motionScheme
+    val context = LocalContext.current
 
-    ScreenScaffold(title = stringResource(kind.titleRes()), onBack = onBack) { modifier ->
+    LaunchedEffect(viewModel.notice) {
+        val text = viewModel.notice
+        if (text != null) {
+            Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+            viewModel.clearNotice()
+        }
+    }
+
+    ScreenScaffold(
+        title = stringResource(kind.titleRes()),
+        onBack = onBack,
+        actions = {
+            if (DefaultDictionaries.hasDefaults(kind)) {
+                TextButton(
+                    onClick = viewModel::restoreDefaults,
+                    enabled = !viewModel.busy,
+                ) {
+                    Text(
+                        text = stringResource(R.string.dict_restore_defaults),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        },
+    ) { modifier ->
         Box(modifier = modifier.fillMaxSize()) {
             // 只有「在用 + 已删除」都为空时才是真正的空态；
             // 否则即使在用项全被删光，也要把底部的「已删除」区露出来，否则没法恢复。
@@ -150,13 +172,7 @@ fun DictionaryScreen(
                         deletedItems = deletedItems,
                         onRestore = viewModel::restore,
                         onPurge = viewModel::askPurge,
-                        onEdit = { item ->
-                            editor = EditorRequest(
-                                item = item,
-                                name = item.name,
-                                note = item.note.orEmpty(),
-                            )
-                        },
+                        onEdit = viewModel::openEdit,
                         onMove = viewModel::move,
                     )
                 }
@@ -164,7 +180,7 @@ fun DictionaryScreen(
 
             AppFab(
                 contentDescription = stringResource(R.string.action_add),
-                onClick = { editor = EditorRequest() },
+                onClick = viewModel::openAdd,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 20.dp, bottom = 20.dp),
@@ -172,79 +188,67 @@ fun DictionaryScreen(
         }
     }
 
-    val request = editor
-    if (request != null) {
-        key(request.item?.id, request.name) {
-            DictionaryEditorDialog(
-                title = stringResource(
-                    if (request.item == null) kind.addTitleRes() else kind.editTitleRes(),
-                ),
-
-                initialName = request.name,
-                initialNote = request.note,
-                canDelete = request.item != null,
-                onDismiss = { editor = null },
-                onDelete = {
-                    request.item?.let { item ->
-                        editor = null
-                        viewModel.askDelete(item)
-                    }
-                },
-                onSave = { name, note ->
-                    viewModel.submit(request.item, name, note)
-                    editor = null
-                },
-            )
-        }
+    if (currentEditor != null) {
+        DictionaryEditorDialog(
+            title = stringResource(
+                if (currentEditor.item == null) kind.addTitleRes() else kind.editTitleRes(),
+            ),
+            name = currentEditor.name,
+            note = currentEditor.note,
+            canDelete = currentEditor.item != null,
+            saving = viewModel.busy,
+            onNameChange = viewModel::onEditorNameChange,
+            onNoteChange = viewModel::onEditorNoteChange,
+            onDismiss = viewModel::dismissEditor,
+            onDelete = { currentEditor.item?.let(viewModel::askDelete) },
+            onSave = viewModel::save,
+        )
     }
 
-    viewModel.pendingSave?.let { pending ->
-        val editing = pending.item != null
-        val deleted = pending.duplicate.deleted
+    conflict?.let { current ->
+        val messageRes = when (current.kind) {
+            DictionaryConflictKind.ADD_ACTIVE -> R.string.duplicate_dict_message
+            DictionaryConflictKind.ADD_DELETED -> R.string.duplicate_dict_message_deleted
+            DictionaryConflictKind.EDIT -> if (current.existing.deleted) {
+                R.string.duplicate_dict_message_edit_deleted
+            } else {
+                R.string.duplicate_dict_message_edit
+            }
+        }
         AlertDialog(
-            onDismissRequest = viewModel::dismissDuplicate,
+            onDismissRequest = viewModel::dismissConflict,
             title = { Text(stringResource(R.string.duplicate_title)) },
             text = {
-                Text(
-                    stringResource(
-                        if (!editing && deleted) R.string.duplicate_dict_message_deleted
-                        else R.string.duplicate_dict_message,
-                        pending.duplicate.name,
-                    ),
-                )
+                Text(stringResource(messageRes, current.existing.name))
             },
             confirmButton = {
-                when {
-                    editing -> TextButton(onClick = viewModel::saveAnyway) {
-                        Text(stringResource(R.string.duplicate_save_anyway))
+                when (current.kind) {
+                    DictionaryConflictKind.ADD_ACTIVE -> TextButton(
+                        onClick = viewModel::editExistingFromConflict,
+                    ) {
+                        Text(stringResource(R.string.duplicate_edit_existing))
                     }
 
-                    deleted -> TextButton(onClick = viewModel::restoreDuplicate) {
+                    DictionaryConflictKind.ADD_DELETED -> TextButton(
+                        onClick = viewModel::restoreFromConflict,
+                        enabled = !viewModel.busy,
+                    ) {
                         Text(stringResource(R.string.duplicate_restore_existing))
                     }
 
-                    else -> TextButton(onClick = {
-                        val duplicate = pending.duplicate
-                        viewModel.dismissDuplicate()
-                        editor = EditorRequest(
-                            item = duplicate,
-                            name = duplicate.name,
-                            note = duplicate.note.orEmpty(),
-                        )
-                    }) {
-                        Text(stringResource(R.string.duplicate_edit_existing))
+                    DictionaryConflictKind.EDIT -> TextButton(
+                        onClick = viewModel::dismissConflict,
+                    ) {
+                        Text(stringResource(R.string.duplicate_back_to_edit))
                     }
                 }
             },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = viewModel::dismissDuplicate) {
+            dismissButton = if (current.kind == DictionaryConflictKind.EDIT) {
+                null
+            } else {
+                {
+                    TextButton(onClick = viewModel::dismissConflict) {
                         Text(stringResource(R.string.action_cancel))
-                    }
-                    if (!editing) {
-                        TextButton(onClick = viewModel::saveAnyway) {
-                            Text(stringResource(R.string.duplicate_create_anyway))
-                        }
                     }
                 }
             },
@@ -646,17 +650,16 @@ private fun DictionaryRow(
 @Composable
 private fun DictionaryEditorDialog(
     title: String,
-
-    initialName: String,
-    initialNote: String,
+    name: String,
+    note: String,
     canDelete: Boolean,
+    saving: Boolean,
+    onNameChange: (String) -> Unit,
+    onNoteChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onDelete: () -> Unit,
-    onSave: (String, String) -> Unit,
+    onSave: () -> Unit,
 ) {
-    var name by remember { mutableStateOf(initialName) }
-    var note by remember { mutableStateOf(initialNote) }
-
     Dialog(
         onDismissRequest = onDismiss,
     ) {
@@ -675,18 +678,18 @@ private fun DictionaryEditorDialog(
                 FormTextField(
                     label = stringResource(R.string.dict_name),
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = onNameChange,
                 )
                 Spacer(Modifier.height(8.dp))
                 FormTextField(
                     label = stringResource(R.string.dict_note),
                     value = note,
-                    onValueChange = { note = it },
+                    onValueChange = onNoteChange,
                 )
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (canDelete) {
-                        TextButton(onClick = onDelete) {
+                        TextButton(onClick = onDelete, enabled = !saving) {
                             Text(
                                 text = stringResource(R.string.action_delete),
                                 color = MaterialTheme.colorScheme.error,
@@ -695,8 +698,8 @@ private fun DictionaryEditorDialog(
                     }
                     Spacer(Modifier.weight(1f))
                     Button(
-                        onClick = { onSave(name, note) },
-                        enabled = name.isNotBlank(),
+                        onClick = onSave,
+                        enabled = name.isNotBlank() && !saving,
                         shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 26.dp, vertical = 12.dp),
                     ) {
@@ -710,4 +713,3 @@ private fun DictionaryEditorDialog(
         }
     }
 }
-

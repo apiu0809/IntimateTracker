@@ -2,6 +2,8 @@ package com.mysecret.intimatetracker.data.db
 
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.mysecret.intimatetracker.domain.dictionaryNameKey
+import com.mysecret.intimatetracker.domain.model.DictionaryKind
 
 /**
  * 数据库迁移集中登记处。
@@ -188,5 +190,119 @@ object Migrations {
         db.execSQL("ALTER TABLE $tmp RENAME TO $table")
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+    /**
+     * v7：四类字典合并为 `dictionary_item`，四张字典关联表合并为 `record_dictionary_ref`，
+     * 删除 `tombstone`、`is_builtin`、`sex_type.emoji`。
+     *
+     * 旧字典与关联按 kind 搬运；`name_key` 用与应用一致的归一化函数重新计算。
+     * 应用已确认无存量同名数据，若旧库真的存在同类同名项，迁移会明确失败而不是静默改数据。
+     */
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS dictionary_item (" +
+                    "kind TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL, " +
+                    "notes TEXT, sort_order INTEGER NOT NULL, created_at INTEGER NOT NULL, " +
+                    "updated_at INTEGER NOT NULL, deleted_at INTEGER, PRIMARY KEY(kind, id))",
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS index_dictionary_item_kind_name_key " +
+                    "ON dictionary_item(kind, name_key)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_dictionary_item_kind_deleted_at_sort_order " +
+                    "ON dictionary_item(kind, deleted_at, sort_order)",
+            )
+
+            copyLegacyDictionary(db, oldTable = "sex_type", kind = DictionaryKind.SEX_TYPE)
+            copyLegacyDictionary(db, oldTable = "position", kind = DictionaryKind.POSITION)
+            copyLegacyDictionary(db, oldTable = "toy", kind = DictionaryKind.TOY)
+            copyLegacyDictionary(db, oldTable = "location", kind = DictionaryKind.LOCATION)
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS record_dictionary_ref (" +
+                    "record_id TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL, label TEXT, " +
+                    "PRIMARY KEY(record_id, kind, item_id), " +
+                    "FOREIGN KEY(record_id) REFERENCES record(id) ON UPDATE NO ACTION ON DELETE CASCADE)",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_record_dictionary_ref_record_id ON record_dictionary_ref(record_id)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_record_dictionary_ref_kind_item_id ON record_dictionary_ref(kind, item_id)")
+
+            copyLegacyLinks(db, oldTable = "record_sex_type_cross_ref", oldIdColumn = "sex_type_id", kind = DictionaryKind.SEX_TYPE)
+            copyLegacyLinks(db, oldTable = "record_position_cross_ref", oldIdColumn = "position_id", kind = DictionaryKind.POSITION)
+            copyLegacyLinks(db, oldTable = "record_toy_cross_ref", oldIdColumn = "toy_id", kind = DictionaryKind.TOY)
+            copyLegacyLinks(db, oldTable = "record_location_cross_ref", oldIdColumn = "location_id", kind = DictionaryKind.LOCATION)
+
+            db.execSQL("DROP TABLE IF EXISTS record_sex_type_cross_ref")
+            db.execSQL("DROP TABLE IF EXISTS record_position_cross_ref")
+            db.execSQL("DROP TABLE IF EXISTS record_toy_cross_ref")
+            db.execSQL("DROP TABLE IF EXISTS record_location_cross_ref")
+            db.execSQL("DROP TABLE IF EXISTS sex_type")
+            db.execSQL("DROP TABLE IF EXISTS position")
+            db.execSQL("DROP TABLE IF EXISTS toy")
+            db.execSQL("DROP TABLE IF EXISTS location")
+            db.execSQL("DROP TABLE IF EXISTS tombstone")
+        }
+    }
+
+    private fun copyLegacyDictionary(
+        db: SupportSQLiteDatabase,
+        oldTable: String,
+        kind: DictionaryKind,
+    ) {
+        val seenNames = HashSet<String>()
+        db.query(
+            "SELECT id, name, notes, sort_order, created_at, updated_at, deleted_at " +
+                "FROM $oldTable ORDER BY sort_order, name",
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getString(0)
+                val name = cursor.getString(1)
+                val nameKey = dictionaryNameKey(name)
+                if (!seenNames.add(nameKey)) {
+                    throw IllegalStateException(
+                        "字典迁移失败：$oldTable 存在同名项「$name」，无法写入唯一名称约束",
+                    )
+                }
+                db.execSQL(
+                    "INSERT INTO dictionary_item " +
+                        "(kind, id, name, name_key, notes, sort_order, created_at, updated_at, deleted_at) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    arrayOf<Any?>(
+                        kind.key,
+                        id,
+                        name,
+                        nameKey,
+                        if (cursor.isNull(2)) null else cursor.getString(2),
+                        cursor.getInt(3),
+                        cursor.getLong(4),
+                        cursor.getLong(5),
+                        if (cursor.isNull(6)) null else cursor.getLong(6),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun copyLegacyLinks(
+        db: SupportSQLiteDatabase,
+        oldTable: String,
+        oldIdColumn: String,
+        kind: DictionaryKind,
+    ) {
+        db.execSQL(
+            "INSERT INTO record_dictionary_ref (record_id, kind, item_id, label) " +
+                "SELECT record_id, ?, $oldIdColumn, label FROM $oldTable",
+            arrayOf<Any?>(kind.key),
+        )
+    }
+
+    val ALL: Array<Migration> = arrayOf(
+        MIGRATION_1_2,
+        MIGRATION_2_3,
+        MIGRATION_3_4,
+        MIGRATION_4_5,
+        MIGRATION_5_6,
+        MIGRATION_6_7,
+    )
 }

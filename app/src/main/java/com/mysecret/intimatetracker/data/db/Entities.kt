@@ -29,49 +29,29 @@ data class PartnerEntity(
     @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
 )
 
-@Entity(tableName = "sex_type")
-data class SexTypeEntity(
-    @PrimaryKey val id: String,
-    val name: String,
-    val emoji: String = "❤️",
-    val notes: String? = null,
-    @ColumnInfo(name = "is_builtin") val isBuiltin: Boolean = false,
-    @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
-    @ColumnInfo(name = "created_at") val createdAt: Long,
-    @ColumnInfo(name = "updated_at") val updatedAt: Long,
-    @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
+/**
+ * 四类字典（性爱类型 / 姿势 / 情趣用品 / 地点）共用一张表。
+ *
+ * - `kind` 存 [com.mysecret.intimatetracker.domain.model.DictionaryKind.key]；
+ * - 名称在**同类**内唯一，且软删行也占名：唯一索引 `(kind, name_key)`；
+ *   彻底删除物理删行后名称才释放；
+ * - 没有 `is_builtin` / `emoji`：默认项只在首次建库时写入，之后与自建项完全等价。
+ */
+@Entity(
+    tableName = "dictionary_item",
+    primaryKeys = ["kind", "id"],
+    indices = [
+        Index(value = ["kind", "name_key"], unique = true),
+        Index(value = ["kind", "deleted_at", "sort_order"]),
+    ],
 )
-
-@Entity(tableName = "position")
-data class PositionEntity(
-    @PrimaryKey val id: String,
+data class DictionaryEntity(
+    val kind: String,
+    val id: String,
     val name: String,
+    /** 归一化名称：trim + lowercase，只用于查重与唯一约束。 */
+    @ColumnInfo(name = "name_key") val nameKey: String,
     val notes: String? = null,
-    @ColumnInfo(name = "is_builtin") val isBuiltin: Boolean = false,
-    @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
-    @ColumnInfo(name = "created_at") val createdAt: Long,
-    @ColumnInfo(name = "updated_at") val updatedAt: Long,
-    @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
-)
-
-@Entity(tableName = "toy")
-data class ToyEntity(
-    @PrimaryKey val id: String,
-    val name: String,
-    val notes: String? = null,
-    @ColumnInfo(name = "is_builtin") val isBuiltin: Boolean = false,
-    @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
-    @ColumnInfo(name = "created_at") val createdAt: Long,
-    @ColumnInfo(name = "updated_at") val updatedAt: Long,
-    @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
-)
-
-@Entity(tableName = "location")
-data class LocationEntity(
-    @PrimaryKey val id: String,
-    val name: String,
-    val notes: String? = null,
-    @ColumnInfo(name = "is_builtin") val isBuiltin: Boolean = false,
     @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
@@ -127,68 +107,31 @@ data class RecordPartnerCrossRef(
     val label: String? = null,
 )
 
+/**
+ * 记录与四类字典项的关联共用一张表。
+ *
+ * 只对 `record` 挂外键（删记录才级联）；字典项被彻底删除后关联与 [label]
+ * 仍然保留，历史记录/统计照常显示最后已知名字，只是不再加「（已删除）」后缀。
+ * [kind] 与 [itemId] 一起定位字典行，避免不同类字典 id 相互串。
+ */
 @Entity(
-    tableName = "record_sex_type_cross_ref",
-    primaryKeys = ["record_id", "sex_type_id"],
+    tableName = "record_dictionary_ref",
+    primaryKeys = ["record_id", "kind", "item_id"],
     foreignKeys = [
         ForeignKey(entity = RecordEntity::class, parentColumns = ["id"], childColumns = ["record_id"], onDelete = ForeignKey.CASCADE),
     ],
-    indices = [Index("record_id"), Index("sex_type_id")],
+    indices = [Index("record_id"), Index("kind", "item_id")],
 )
-data class RecordSexTypeCrossRef(
+data class RecordDictionaryRef(
     @ColumnInfo(name = "record_id") val recordId: String,
-    @ColumnInfo(name = "sex_type_id") val sexTypeId: String,
-    /** 关联当时的类型名快照；字典项被彻底删除后仍能还原历史。见 [RecordPartnerCrossRef.label]。 */
-    val label: String? = null,
-)
-
-@Entity(
-    tableName = "record_position_cross_ref",
-    primaryKeys = ["record_id", "position_id"],
-    foreignKeys = [
-        ForeignKey(entity = RecordEntity::class, parentColumns = ["id"], childColumns = ["record_id"], onDelete = ForeignKey.CASCADE),
-    ],
-    indices = [Index("record_id"), Index("position_id")],
-)
-data class RecordPositionCrossRef(
-    @ColumnInfo(name = "record_id") val recordId: String,
-    @ColumnInfo(name = "position_id") val positionId: String,
-    /** 关联当时的姿势名快照；字典项被彻底删除后仍能还原历史。 */
-    val label: String? = null,
-)
-
-@Entity(
-    tableName = "record_toy_cross_ref",
-    primaryKeys = ["record_id", "toy_id"],
-    foreignKeys = [
-        ForeignKey(entity = RecordEntity::class, parentColumns = ["id"], childColumns = ["record_id"], onDelete = ForeignKey.CASCADE),
-    ],
-    indices = [Index("record_id"), Index("toy_id")],
-)
-data class RecordToyCrossRef(
-    @ColumnInfo(name = "record_id") val recordId: String,
-    @ColumnInfo(name = "toy_id") val toyId: String,
-    /** 关联当时的玩具名快照；字典项被彻底删除后仍能还原历史。 */
-    val label: String? = null,
-)
-
-@Entity(
-    tableName = "record_location_cross_ref",
-    primaryKeys = ["record_id", "location_id"],
-    foreignKeys = [
-        ForeignKey(entity = RecordEntity::class, parentColumns = ["id"], childColumns = ["record_id"], onDelete = ForeignKey.CASCADE),
-    ],
-    indices = [Index("record_id"), Index("location_id")],
-)
-data class RecordLocationCrossRef(
-    @ColumnInfo(name = "record_id") val recordId: String,
-    @ColumnInfo(name = "location_id") val locationId: String,
-    /** 关联当时的地点名快照；字典项被彻底删除后仍能还原历史。 */
+    val kind: String,
+    @ColumnInfo(name = "item_id") val itemId: String,
+    /** 关联当时的字典项名字快照；父行缺失时回退到它。 */
     val label: String? = null,
 )
 
 // ---------------------------------------------------------------------------
-// 3.4 照片 / 设置 / 墓碑
+// 3.4 照片 / 设置
 // ---------------------------------------------------------------------------
 
 @Entity(
@@ -214,11 +157,4 @@ data class PhotoEntity(
 data class SettingEntity(
     @PrimaryKey val key: String,
     val value: String,
-)
-
-@Entity(tableName = "tombstone", primaryKeys = ["table_name", "row_id"])
-data class TombstoneEntity(
-    @ColumnInfo(name = "table_name") val tableName: String,
-    @ColumnInfo(name = "row_id") val rowId: String,
-    @ColumnInfo(name = "deleted_at") val deletedAt: Long,
 )
