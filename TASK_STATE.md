@@ -1,6 +1,6 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照：2026-12-15 · **v2.0.0**（versionCode 72，DB v8；已构建、真机验证，待 push / tag / GitHub Release）；上一发布 **v1.16.0**（versionCode 71，DB v7，2026-12-15）。
+> 快照：2026-12-15 · **v2.0.0**（versionCode 72，DB v8；已发布）；上一发布 **v1.16.0**（versionCode 71，DB v7，2026-12-15）。
 > 用途：接手/继续开发时的最短上下文。先读 [`README.md`](README.md)、[`GLOSSARY.md`](GLOSSARY.md) 与 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
 ## 1. 当前状态
@@ -41,7 +41,7 @@
   - 时间口径：`BackupManager` / `SnapshotBuilder` / `PhotoRepository` / `ExportManager` / `SyncWorker` / `SyncScheduler` 注入 `LocalTime`；`BackupRetention.toDelete` 的 `today` 改为必填；照片月份目录用同一 `now`（`images/yyyy-MM`）；文件名 / 时间戳格式不变；`PhotoRepository` 注释与 ARCHITECTURE 的 `yyyy-MM` 对齐。
   - 测试：JVM 新增 `MediaManifestTest`（路径守卫 / 在册 / 本地 / 缺失 / 待上传 / 清理候选与非法远端路径）、`MediaLedgerTest`（清单组装 / 上传索引 / 持久化 / `localIndex` / 旧快照保护 / reader 失败中止 / 空快照拒绝 / 空引用全部视为孤儿）、`BackupArchiveTest` 显式照片条目；仪器 `BackupFlowTest` 补索引丢失补传 / 有照片无变化仍 UpToDate / 清理 fail-closed（损坏快照 / 无快照 / 加密缺口令）/ 旧快照保护 / 部分补图失败重试 / 加密媒体补图 / 补图不把未备份照片标成已上传 / 导出范围与离线恢复 / 恢复照片数口径 / 固定时钟命名 / 非法路径忽略，`PhotoRepositoryTest` 补固定时钟月份与软删时间。
 - **已验证**（2026-12-15）：JVM **228/228**（24 suites）、仪器 **142/142**（Pixel_10_Pro 模拟器 Android 17 / x86_64，`-PwithX86`）、`assembleDebug`、`assembleRelease`、`lintDebug`（0 errors / 39 warnings）；模拟器 UI 冒烟 + 真机 24129PN74C（Android 17）v2.0.0 清数据后验证 / 生物识别成功路径 / 真实 WebDAV 端到端通过（详情见 `CHANGELOG.md` 2.0.0 验证节与 §6）。
-- 全部 5 个架构候选（历史真相 / 和谁选择 / 本地时间 / 记录编辑器 / 备份媒体）已落地；v2.0.0 已构建并真机验证，**待 push / tag / GitHub Release（等用户明确指示）**。
+- 全部 5 个架构候选（历史真相 / 和谁选择 / 本地时间 / 记录编辑器 / 备份媒体）已落地并随 **v2.0.0 发布**：https://github.com/apiu0809/IntimateTracker/releases/tag/v2.0.0（tag `v2.0.0` → `cfc024f`）。
 
 ## 2. 不要破坏的不变量
 
@@ -126,7 +126,7 @@ $env:ANDROID_SERIAL = "emulator-5554"
 | 模拟器 | 需 `-PwithX86`；release/debug 签名冲突见上。运行仪器测试前确认 `ANDROID_SERIAL=emulator-5554`。 |
 | 真机 | release 签名包存在时 debug 测试包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`；不要为跑测试卸载真机应用。 |
 | 生物识别 | 成功路径无 instrumentation 覆盖；v2.0.0 已在真机 24129PN74C 指纹手测通过，后续版本仍需真机手测。 |
-| 发版 | v2.0.0 的 `versionCode 72` / `versionName 2.0.0`、`CHANGELOG.md`、release APK、真机验证均已完成；待用户明确指示后 `tag` / `push` / GitHub Release，发版后再把状态改为已发布。 |
+| 发版 | v2.0.0 已发布（tag `v2.0.0`、Release 与 APK 资产已上传）；下次发版重复「改版本号 → CHANGELOG → 验证 → commit/tag/push → publish」流程。 |
 
 ## 6. 待办 / 后续
 
@@ -141,7 +141,7 @@ $env:ANDROID_SERIAL = "emulator-5554"
 - [x] v2.0.0 发布准备：`versionCode 72` / `versionName 2.0.0`、`CHANGELOG.md` 2.0.0 节、`assembleRelease` 签名包、真机 24129PN74C 清数据后验证（DB v8 / 默认项 / 记录 / 统计 / 导出）、生物识别成功路径真机手测、真实 WebDAV 端到端（备份 / UpToDate / 恢复 / 补图 / 清理）、文档与历史状态同步。
 - [x] 发版前检查（v2.0.0）：版本号、`CHANGELOG.md`、`docs/HISTORY.md` 架构转折、真机清数据后验证、生物识别成功路径、真实 WebDAV 端到端均已确认。
 - [x] 发布产物：`releases/IntimateTracker-v2.0.0-arm64-v8a.apk`（3,753,017 B；SHA-256 `19E72F98ED3A92FA02348EECC077203C9C2CCE2504C2FDC756B56D81CC5156EC`；签名证书 SHA-256 `385b127e...`，与 v1.x 同证书）；最终 APK 已装真机验证冷启动、版本 2.0.0 与 About → 更新日志 2.0.0；真机保持全新安装状态。
-- [ ] 发布 v2.0.0：`git tag -a v2.0.0` / `git push` / `tools\publish_release.ps1 -Version v2.0.0`（**等用户明确指示**；本地 release APK 与验证已完成）。
+- [x] 发布 v2.0.0：commit `cfc024f`、tag `v2.0.0`（`cb21447`）、`git push` 与 GitHub Release 已完成：https://github.com/apiu0809/IntimateTracker/releases/tag/v2.0.0（资产 `IntimateTracker-v2.0.0-arm64-v8a.apk`，3,753,017 B，SHA-256 `19E72F98...`）。
 - [x] 生物识别成功路径真机验证（v2.0.0，24129PN74C，指纹触摸后成功解锁进入主界面）。
 
 ## 7. 文档维护
