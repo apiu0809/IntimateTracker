@@ -157,6 +157,7 @@
     <string name="stats_tab_orgasm">高潮</string>
     <string name="stats_tab_duration">时长</string>
     <string name="stats_partner_all">全部</string>
+    <string name="stats_filter_title">筛选统计</string>
     <string name="stats_filled_header">%1$d 条记录中，有 %2$d 条填了这项</string>
     <string name="stats_percent_hint">一条记录可以有多个选项，所以百分比加起来可能超过 100%。</string>
     <string name="stats_total">总计：%1$d</string>

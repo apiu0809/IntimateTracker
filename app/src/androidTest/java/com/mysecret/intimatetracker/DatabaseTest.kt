@@ -268,6 +268,25 @@ class DatabaseTest {
             columns("record_dictionary_ref"),
         )
         assertEquals(
+            "record 列（一个人由关联推导，不再存 is_solo）",
+            listOf(
+                "id",
+                "timestamp",
+                "icon",
+                "duration_minutes",
+                "satisfaction",
+                "initiator",
+                "protection_used",
+                "my_orgasm_count",
+                "partner_orgasm_count",
+                "notes",
+                "created_at",
+                "updated_at",
+                "deleted_at",
+            ),
+            columns("record"),
+        )
+        assertEquals(
             "record_dictionary_ref 主键 (record_id, kind, item_id)",
             listOf("record_id", "kind", "item_id"),
             primaryKeyColumns("record_dictionary_ref"),

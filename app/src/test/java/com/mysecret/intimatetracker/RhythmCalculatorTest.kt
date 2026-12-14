@@ -4,7 +4,7 @@ import com.mysecret.intimatetracker.data.db.CalendarEntry
 import com.mysecret.intimatetracker.data.repo.RhythmBand
 import com.mysecret.intimatetracker.data.repo.RhythmCalculator
 import com.mysecret.intimatetracker.domain.RhythmSettings
-import com.mysecret.intimatetracker.ui.calendar.CalendarFilter
+import com.mysecret.intimatetracker.domain.WhoSelection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -192,9 +192,14 @@ class RhythmCalculatorTest {
             entry(at(3), partner = "p2", types = listOf("阴道性交")),
             entry(at(7), types = listOf("自慰")),
         )
-        val onlyP1 = CalendarFilter().togglePartner("p1")
+        val onlyP1 = WhoSelection().togglePartner("p1")
 
-        val stats = RhythmCalculator.compute(entries.filter { onlyP1.matches(it) }, RhythmSettings(), now, zone)
+        val stats = RhythmCalculator.compute(
+            entries.filter { onlyP1.matches(it.partnerIdList) },
+            RhythmSettings(),
+            now,
+            zone,
+        )
 
         assertEquals(10, stats.daysSinceLast)
         assertEquals(LocalDate.of(2026, 10, 12), stats.lastDate)
@@ -208,8 +213,13 @@ class RhythmCalculatorTest {
             entry(at(3), partner = "p2"),
             entry(at(7), types = listOf("自慰")),
         )
-        val onlyP2 = CalendarFilter().togglePartner("p2")
-        val stats = RhythmCalculator.compute(entries.filter { onlyP2.matches(it) }, RhythmSettings(), now, zone)
+        val onlyP2 = WhoSelection().togglePartner("p2")
+        val stats = RhythmCalculator.compute(
+            entries.filter { onlyP2.matches(it.partnerIdList) },
+            RhythmSettings(),
+            now,
+            zone,
+        )
 
         assertEquals(3, stats.daysSinceLast)
         assertEquals(LocalDate.of(2026, 10, 19), stats.lastDate)
@@ -223,8 +233,13 @@ class RhythmCalculatorTest {
             entry(at(7), types = listOf("口交")), // 一个人，类型不是自慰
             entry(at(20)), // 一个人，没选类型
         )
-        val onlySolo = CalendarFilter().toggleSolo()
-        val stats = RhythmCalculator.compute(entries.filter { onlySolo.matches(it) }, RhythmSettings(), now, zone)
+        val onlySolo = WhoSelection().toggleSolo()
+        val stats = RhythmCalculator.compute(
+            entries.filter { onlySolo.matches(it.partnerIdList) },
+            RhythmSettings(),
+            now,
+            zone,
+        )
 
         assertEquals(7, stats.daysSinceLast)
         assertEquals(2, stats.recordsInRange)
@@ -241,5 +256,26 @@ class RhythmCalculatorTest {
 
         assertEquals(3, stats.daysSinceLast)
         assertEquals(3, stats.recordsInRange)
+    }
+
+    @Test
+    fun `selecting two partners keeps the union of their records`() {
+        val entries = listOf(
+            entry(at(10), partner = "p1"),
+            entry(at(6), partner = "p2"),
+            entry(at(3), partner = "p3"),
+            entry(at(1), types = listOf("自慰")),
+        )
+        val both = WhoSelection().togglePartner("p1").togglePartner("p2")
+        val stats = RhythmCalculator.compute(
+            entries.filter { both.matches(it.partnerIdList) },
+            RhythmSettings(),
+            now,
+            zone,
+        )
+
+        assertEquals("一个人与未选中的 p3 都不进多选并集", 2, stats.recordsInRange)
+        assertEquals(6, stats.daysSinceLast)
+        assertEquals(LocalDate.of(2026, 10, 16), stats.lastDate)
     }
 }

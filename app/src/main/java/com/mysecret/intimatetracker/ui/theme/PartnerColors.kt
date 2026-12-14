@@ -6,11 +6,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 
 /**
- * 日历筛选的伴侣色板。
+ * 日历 / 历史 / 统计「和谁」筛选共用的色板。
  *
- * 颜色不再按 id 哈希分配，而是由 `CalendarFilter` 在勾选时分配槽位（= 勾选顺序）后到这里取色：
- * 同一个槽位在深色 / 浅色主题下分别取 [palette] / [lightPalette] 的同一档。
- * 色板容量就是筛选上限——5 色 ⇒ 最多同时选 5 项。
+ * 颜色不再按 id 哈希分配，而是由 [com.mysecret.intimatetracker.domain.WhoSelection] 在勾选时
+ * 分配槽位（= 勾选顺序）后到这里取色：同一个槽位在深色 / 浅色主题下分别取
+ * [palette] / [lightPalette] 的同一档。
+ * 色板容量就是筛选上限（[com.mysecret.intimatetracker.domain.WHO_SELECTION_LIMIT]）——
+ * 5 色 ⇒ 最多同时选 5 项；日历环色、筛选面板的 5 个参考色块与 chip 左缘色条都按槽位取这里的颜色。
  */
 object PartnerColors {
 

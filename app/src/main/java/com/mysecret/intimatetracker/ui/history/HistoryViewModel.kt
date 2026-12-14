@@ -10,10 +10,11 @@ import com.mysecret.intimatetracker.data.db.RecordListRow
 import com.mysecret.intimatetracker.data.repo.PartnerRepository
 import com.mysecret.intimatetracker.data.repo.PhotoRepository
 import com.mysecret.intimatetracker.data.repo.RecordRepository
-import com.mysecret.intimatetracker.domain.matchesWho
+import com.mysecret.intimatetracker.domain.WhoSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -33,25 +34,22 @@ data class HistoryMonth(
     val days: List<HistoryDay>,
 )
 
-/** 历史筛选：日期范围 + 和谁（一个人 + 伴侣，组内 OR）。 */
+/** 历史筛选：日期范围 + 和谁（共用 [WhoSelection] 多选模型，组内 OR）。 */
 data class HistoryFilter(
+    val who: WhoSelection = WhoSelection(),
     val start: LocalDate? = null,
     val end: LocalDate? = null,
-    val partnerIds: Set<String> = emptySet(),
-    val onlySolo: Boolean = false,
 ) {
     val activeCount: Int
-        get() = (if (start != null || end != null) 1 else 0) +
-            partnerIds.size +
-            (if (onlySolo) 1 else 0)
+        get() = (if (start != null || end != null) 1 else 0) + who.activeCount
 
     val isActive: Boolean get() = activeCount > 0
 
     fun matches(row: RecordListRow, date: LocalDate): Boolean {
         if (start != null && date.isBefore(start)) return false
         if (end != null && date.isAfter(end)) return false
-        // 与日历同一口径：一个人 = 没有伴侣关联，组内 OR
-        return matchesWho(partnerIds, onlySolo, row.partnerIdList)
+        // 与日历 / 统计同一口径：一个人 = 没有伴侣关联，组内 OR
+        return who.matches(row.partnerIdList)
     }
 
     /** 选开始日：晚于结束日时自动清掉结束日，保证区间始终有效。 */
@@ -79,8 +77,8 @@ class HistoryViewModel @Inject constructor(
 
     private val filterFlow = MutableStateFlow(HistoryFilter())
 
-    val partners = partnerRepository.observeFilterable()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val partnerList = MutableStateFlow<List<PartnerEntity>>(emptyList())
+    val partners: StateFlow<List<PartnerEntity>> = partnerList
 
     val months = combine(
         repository.observeBetween(0L, Long.MAX_VALUE),
@@ -100,12 +98,14 @@ class HistoryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
-        // 彻底删除的伴侣从筛选里剔除；软删 / 归档保留，否则他们名下的记录筛不到
+        // 彻底删除的伴侣从筛选里剔除；软删 / 归档保留，否则他们名下的记录筛不到。
+        // 直接收集 observeFilterable，不经过 StateFlow 的初始空列表，避免列表首帧出来前误清已选。
         viewModelScope.launch {
-            partners.collect { list ->
+            partnerRepository.observeFilterable().collect { list ->
+                partnerList.value = list
                 val availableIds = list.mapTo(HashSet()) { it.id }
-                val kept = filter.partnerIds.filterTo(LinkedHashSet()) { it in availableIds }
-                if (kept.size != filter.partnerIds.size) applyFilter(filter.copy(partnerIds = kept))
+                val retained = filter.who.retainAvailable(availableIds)
+                if (retained != filter.who) applyFilter(filter.copy(who = retained))
             }
         }
     }
@@ -132,11 +132,10 @@ class HistoryViewModel @Inject constructor(
     fun clearFilter() = applyFilter(HistoryFilter())
 
     fun togglePartner(id: String) {
-        val next = if (id in filter.partnerIds) filter.partnerIds - id else filter.partnerIds + id
-        applyFilter(filter.copy(partnerIds = next))
+        applyFilter(filter.copy(who = filter.who.togglePartner(id)))
     }
 
-    fun toggleOnlySolo() = applyFilter(filter.copy(onlySolo = !filter.onlySolo))
+    fun toggleOnlySolo() = applyFilter(filter.copy(who = filter.who.toggleSolo()))
 
     fun setStart(date: LocalDate?) = applyFilter(filter.withStart(date))
 

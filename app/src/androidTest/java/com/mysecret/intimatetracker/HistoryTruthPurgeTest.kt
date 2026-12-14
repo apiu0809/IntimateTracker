@@ -13,6 +13,7 @@ import com.mysecret.intimatetracker.data.repo.RecordDraft
 import com.mysecret.intimatetracker.data.repo.RecordRepository
 import com.mysecret.intimatetracker.data.repo.StatsRepository
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
+import com.mysecret.intimatetracker.domain.WhoSelection
 import com.mysecret.intimatetracker.domain.dictionaryNameKey
 import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import kotlinx.coroutines.flow.first
@@ -33,7 +34,8 @@ import org.junit.runner.RunWith
  * - 记录与它的关联、label 快照不能消失（关联表只有指向 record 的外键）；
  * - 字典项名字用父行当前名 / 关联快照还原，只显示原名，不再加「（已删除）」；
  * - 伴侣名字用关联快照还原，并继续标「（已删除）」；
- * - 统计排行、分母、玩具数都不缩水；
+ * - 统计排行、分母、玩具数都不缩水；伴侣软删后仍计入伴侣人数与排行（带「（已删除）」），
+ *   彻底删除（物理删行）后不再计入伴侣人数 / 排行；
  * - 再编辑这条记录时，关联照常回写；已彻底删除的选项仍作为幽灵选项展示。
  */
 @RunWith(AndroidJUnit4::class)
@@ -96,7 +98,7 @@ class HistoryTruthPurgeTest {
 
     private fun row() = runBlocking { records.observeBetween(0L, Long.MAX_VALUE).first().single() }
 
-    private fun snapshot() = runBlocking { stats.load(0L, Long.MAX_VALUE, null) }
+    private fun snapshot() = runBlocking { stats.load(0L, Long.MAX_VALUE, WhoSelection()) }
 
     private fun dictionaryRow(kind: DictionaryKind, id: String) = runBlocking {
         db.dictionaryDao().byIdIncludingDeleted(kind.key, id)
@@ -105,6 +107,14 @@ class HistoryTruthPurgeTest {
     @Test
     fun purged_partner_keeps_link_and_name_but_leaves_stats() = runBlocking {
         partners.delete("p1")
+        val softDeleted = snapshot()
+        assertEquals("软删伴侣仍计入伴侣人数", 1, softDeleted.partnerCount)
+        assertEquals(
+            "软删伴侣的排行名带「（已删除）」",
+            listOf("伴侣一（已删除）"),
+            softDeleted.partnerActivities.map { it.name },
+        )
+
         partners.purge("p1")
 
         assertNull("伴侣行已被物理删除", db.partnerDao().findIncludingDeleted("p1"))
@@ -112,8 +122,8 @@ class HistoryTruthPurgeTest {
         val row = row()
         assertEquals("关联 id 不变", listOf("p1"), row.partnerIdList)
         assertEquals("名字用快照还原并标注", listOf("伴侣一（已删除）"), row.partnerList)
-        assertEquals("伴侣人数口径仍排除已删除", 0, snapshot().partnerCount)
-        assertTrue("伴侣排行同样排除已彻底删除的伴侣", snapshot().partnerActivities.isEmpty())
+        assertEquals("彻底删除（物理删行）的伴侣不再计入伴侣人数", 0, snapshot().partnerCount)
+        assertTrue("伴侣排行同样不计已彻底删除的伴侣", snapshot().partnerActivities.isEmpty())
 
         val link = db.recordDao().partnerLinkNames(recordId).single()
         assertEquals("伴侣一", link.name)

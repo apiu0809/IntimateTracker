@@ -1,7 +1,7 @@
 # 数据库基线与迁移（Room）
 
 > 当前基线：**DB v8（全新安装）**。
-> 决策依据：[ADR-0001](adr/0001-fresh-install-baseline.md)、[ADR-0002](adr/0002-history-truth-label-authority.md)。
+> 决策依据：[ADR-0001](adr/0001-fresh-install-baseline.md)、[ADR-0002](adr/0002-history-truth-label-authority.md)、[ADR-0003](adr/0003-unified-who-selection.md)。
 
 ## 1. 当前基线
 
@@ -10,6 +10,7 @@
 - 7 张表：`partner`、`dictionary_item`、`record`、`photo`、`settings`、`record_partner_cross_ref`、`record_dictionary_ref`。
 - 两张关联表的 `label` 均为 `TEXT NOT NULL`，是历史展示名的唯一真相；写入 / 改名时由 `HistoryTruth` module 维护。读取不再回查父行当前名。
 - 关联表只对 `record` 挂级联外键；删除 / 彻底删除伴侣与字典项不级联删除关联与 label。
+- `record` 不存 `is_solo`：一个人 = 没有任何 partner 关联，由关联推导。v8 尚未发版，候选 02 直接在 v8 基线内删列并重新生成 `8.json`（未新增 v9）；此前生成的含 `is_solo` 的 v8 库不兼容，需清除应用数据或重装。
 - 默认项只由首次建库的 `DefaultDictionaryCallback` 写入（10 类型 / 16 地点 / 12 姿势 / 0 玩具）；升级、重启、恢复备份都不 seed。
 
 ## 2. 备份恢复的版本规则
@@ -21,7 +22,7 @@
 
 ## 3. 以后怎么改 schema
 
-v8 之后重新建立迁移链（不再追溯 v7 及更早版本）：
+v8 发版之后重新建立迁移链（不再追溯 v7 及更早版本）；v8 发版前只允许在尚未发版的基线内调整并重生成 `8.json`：
 
 1. 修改 Entity，`APP_DB_VERSION` +1。
 2. 在 `data/db/Migrations.kt` 增加显式 `Migration(old, new)`，并追加到 `ALL`。
@@ -44,4 +45,4 @@ $env:JAVA_HOME = "E:\Program Files\Android\Android Studio\jbr"
 .\gradlew.bat connectedDebugAndroidTest --console=plain   # 需设备/模拟器
 ```
 
-- 当前无迁移用例；`DatabaseTest` 校验 v8 表结构、默认项与清空行为；`BackupFlowTest` 校验当前基线备份 / 恢复与旧版本拒绝；`HistoryTruthModuleTest` 校验 label 真相与改名同步。
+- 当前无迁移用例；`DatabaseTest` 校验 v8 表结构（含 `record` 无 `is_solo`）、默认项与清空行为；`BackupFlowTest` 校验当前基线备份 / 恢复与旧版本拒绝；`HistoryTruthModuleTest` 校验 label 真相与改名同步；`WhoSelectionTest` / `StatsReportTest` 覆盖和谁选择与统计报告。

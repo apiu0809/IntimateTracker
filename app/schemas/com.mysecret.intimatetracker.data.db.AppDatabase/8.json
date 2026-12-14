@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 8,
-    "identityHash": "b9bac512831dc0a441783d1be334786a",
+    "identityHash": "e8bdf694125fd301835f6ab4eced8b5d",
     "entities": [
       {
         "tableName": "partner",
@@ -169,7 +169,7 @@
       },
       {
         "tableName": "record",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `icon` TEXT, `duration_minutes` INTEGER, `satisfaction` INTEGER, `initiator` TEXT, `protection_used` TEXT, `my_orgasm_count` INTEGER NOT NULL, `partner_orgasm_count` INTEGER NOT NULL, `is_solo` INTEGER NOT NULL, `notes` TEXT, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `deleted_at` INTEGER, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `icon` TEXT, `duration_minutes` INTEGER, `satisfaction` INTEGER, `initiator` TEXT, `protection_used` TEXT, `my_orgasm_count` INTEGER NOT NULL, `partner_orgasm_count` INTEGER NOT NULL, `notes` TEXT, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `deleted_at` INTEGER, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -217,12 +217,6 @@
           {
             "fieldPath": "partnerOrgasmCount",
             "columnName": "partner_orgasm_count",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "isSolo",
-            "columnName": "is_solo",
             "affinity": "INTEGER",
             "notNull": true
           },
@@ -525,7 +519,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b9bac512831dc0a441783d1be334786a')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e8bdf694125fd301835f6ab4eced8b5d')"
     ]
   }
 }

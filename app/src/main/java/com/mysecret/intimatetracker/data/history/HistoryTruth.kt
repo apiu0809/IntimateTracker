@@ -27,7 +27,7 @@ class HistoryTruth @Inject constructor(
     private val db: AppDatabase,
 ) {
 
-    /** 解析待写入的关联，返回规范 label；同时用于计算 isSolo。 */
+    /** 解析待写入的关联，返回规范 label；一个人 / 有伴侣不再单独存储，统一由关联推导。 */
     suspend fun resolveLinks(
         recordId: String?,
         selection: RecordLinkSelection,

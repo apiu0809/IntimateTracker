@@ -22,6 +22,7 @@ import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import com.mysecret.intimatetracker.domain.model.Gender
 import com.mysecret.intimatetracker.domain.model.RelationshipType
 import com.mysecret.intimatetracker.domain.partnerFilterLabel
+import com.mysecret.intimatetracker.domain.WhoSelection
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -104,11 +105,11 @@ class HistoryTruthModuleTest {
             ),
         )
 
-        assertFalse("有有效伴侣关联就不是一个人", records.find(id)!!.isSolo)
         assertEquals("伴侣一", db.recordDao().partnerLinkRows(id).single().label)
         assertEquals("口交", db.recordDao().dictionaryLinkRows(id).single().label)
 
         val row = rowOf(id)
+        assertFalse("有有效伴侣关联就不是一个人", row.solo)
         assertEquals(listOf("伴侣一"), row.partnerList)
         assertEquals(listOf("口交"), row.typeList)
         assertEquals(listOf("伴侣一"), calendarOf(id).partnerList)
@@ -116,7 +117,7 @@ class HistoryTruthModuleTest {
         assertEquals(listOf("伴侣一"), detail.partners)
         assertEquals(listOf("口交"), detail.types)
 
-        val snapshot = stats.load(0L, Long.MAX_VALUE, null)
+        val snapshot = stats.load(0L, Long.MAX_VALUE, WhoSelection())
         assertEquals("口交", snapshot.types.single().name)
         assertEquals(1, snapshot.types.single().count)
         assertEquals("伴侣一", snapshot.partnerActivities.single().name)
@@ -141,11 +142,11 @@ class HistoryTruthModuleTest {
         val row = rowOf(id)
         assertEquals("幽灵伴侣沿用旧 label 并带标记", listOf("伴侣一（已删除）"), row.partnerList)
         assertEquals("幽灵字典项只显示旧 label", listOf("口交"), row.typeList)
-        assertFalse("幽灵伴侣仍是关联，不能算一个人", records.find(id)!!.isSolo)
+        assertFalse("幽灵伴侣仍是关联，不能算一个人", row.solo)
         assertEquals(listOf("伴侣一（已删除）"), history.linksFor(id).partners)
 
         records.save(draft.copy(partnerIds = emptyList(), sexTypeIds = emptyList()))
-        assertTrue("取消所有关联后才是真正一个人", records.find(id)!!.isSolo)
+        assertTrue("取消所有关联后才是真正一个人", rowOf(id).solo)
         assertTrue("取消后关联清空", db.recordDao().partnerLinkRows(id).isEmpty())
         assertEquals(emptyList<String>(), rowOf(id).partnerList)
     }
@@ -169,7 +170,7 @@ class HistoryTruthModuleTest {
         assertEquals(listOf("新伴侣"), history.linksFor(id).partners)
         assertEquals(listOf("新类型"), history.linksFor(id).types)
 
-        val snapshot = stats.load(0L, Long.MAX_VALUE, null)
+        val snapshot = stats.load(0L, Long.MAX_VALUE, WhoSelection())
         assertEquals("新类型", snapshot.types.single().name)
         assertEquals("新伴侣", snapshot.partnerActivities.single().name)
     }
@@ -186,14 +187,29 @@ class HistoryTruthModuleTest {
         assertEquals(listOf("伴侣一（已删除）"), rowOf(id).partnerList)
         assertEquals(listOf("伴侣一（已删除）"), history.linksFor(id).partners)
         assertEquals("伴侣一（已删除）", partnerFilterLabel("伴侣一", deleted = true, archived = false))
+        val deletedSnapshot = stats.load(0L, Long.MAX_VALUE, WhoSelection())
+        assertEquals("已删伴侣仍计入伴侣人数", 1, deletedSnapshot.partnerCount)
+        assertEquals(
+            listOf("伴侣一（已删除）"),
+            deletedSnapshot.partnerActivities.map { it.name },
+        )
 
         partners.restore("p1")
         assertEquals(listOf("伴侣一"), rowOf(id).partnerList)
+        val restoredSnapshot = stats.load(0L, Long.MAX_VALUE, WhoSelection())
+        assertEquals(1, restoredSnapshot.partnerCount)
+        assertEquals(listOf("伴侣一"), restoredSnapshot.partnerActivities.map { it.name })
 
         partners.setArchived("p1", true)
         assertEquals("归档不改变记录行里的名字标记", listOf("伴侣一"), rowOf(id).partnerList)
         assertEquals("伴侣一（已归档）", partnerFilterLabel("伴侣一", deleted = false, archived = true))
-        assertEquals(0, stats.load(0L, Long.MAX_VALUE, null).partnerCount)
+        val archivedSnapshot = stats.load(0L, Long.MAX_VALUE, WhoSelection())
+        assertEquals("已归档伴侣仍计入伴侣人数", 1, archivedSnapshot.partnerCount)
+        assertEquals(
+            "归档伴侣在排行里按记录行口径不加标记",
+            listOf("伴侣一"),
+            archivedSnapshot.partnerActivities.map { it.name },
+        )
     }
 
     @Test

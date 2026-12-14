@@ -1,12 +1,8 @@
 package com.mysecret.intimatetracker.data.repo
 
 import com.mysecret.intimatetracker.data.db.AppDatabase
-import com.mysecret.intimatetracker.data.db.CountItem
-import com.mysecret.intimatetracker.data.db.DictionaryRefRow
-import com.mysecret.intimatetracker.domain.dictionaryNameKey
-import com.mysecret.intimatetracker.domain.model.DictionaryKind
-import kotlinx.coroutines.flow.first
-import java.util.Locale
+import com.mysecret.intimatetracker.domain.WhoSelection
+import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -56,159 +52,32 @@ data class StatsSnapshot(
     val partnerActivities: List<NamedCount> = emptyList(),
 )
 
-
 @Singleton
 class StatsRepository @Inject constructor(
     private val db: AppDatabase,
 ) {
 
     /**
-     * 一次统计查询。
+     * 一次统计：按时间范围加载原始数据，再交给纯函数 [StatsReport.build] 计算。
      *
-     * - [partnerId] 非空：只统计与该伴侣关联的记录
-     * - [soloOnly]：只统计一个人（`is_solo = 1`）的记录
-     *
-     * 两者互斥；都为默认值时统计全部记录（含一个人）。
+     * - [who]：日历 / 历史 / 统计统一的多选「和谁」；无选择 = 全部，多选 = OR，
+     *   「一个人」可与伴侣同选。筛选作用于**记录**。
+     * - [zone]：星期、月度序列等本地时间口径用的时区。
      */
     suspend fun load(
         from: Long,
         to: Long,
-        partnerId: String?,
-        soloOnly: Boolean = false,
+        who: WhoSelection,
+        zone: ZoneId = ZoneId.systemDefault(),
     ): StatsSnapshot {
         val dao = db.statsDao()
-        val total = dao.total(from, to, partnerId, soloOnly)
-        val solo = dao.soloCount(from, to, partnerId, soloOnly)
-        val nonSolo = (total - solo).coerceAtLeast(0)
-
-        val duration = dao.durationStats(from, to, partnerId, soloOnly)
-        val satisfaction = dao.satisfactionStats(from, to, partnerId, soloOnly)
-        val orgasm = dao.orgasmStats(from, to, partnerId, soloOnly)
-        val ratedCount = dao.protectionRisked(from, to, partnerId, soloOnly)
-        val protectedCount = dao.protectionUsed(from, to, partnerId, soloOnly)
-
-        // 统计走「历史真相」：关联 label 就是展示名；字典项软删 / 彻底删除都仍参与排行。
-        // 同名旧项与新项按归一化名字合并，同一条记录只计一次。
-        val dictionaryRefs = dao.dictionaryRefs(from, to, partnerId, soloOnly).groupBy { it.kind }
-        val typeStat = collectDictionary(
-            rows = dictionaryRefs[DictionaryKind.SEX_TYPE.key].orEmpty(),
+        return StatsReport.build(
+            records = dao.recordsBetween(from, to),
+            dictionaryRefs = dao.dictionaryRefsBetween(from, to),
+            partnerRefs = dao.partnerRefsBetween(from, to),
+            partners = db.partnerDao().allForSync(),
+            who = who,
+            zone = zone,
         )
-        val locationStat = collectDictionary(
-            rows = dictionaryRefs[DictionaryKind.LOCATION.key].orEmpty(),
-        )
-        val positionStat = collectDictionary(
-            rows = dictionaryRefs[DictionaryKind.POSITION.key].orEmpty(),
-        )
-        val toyStat = collectDictionary(
-            rows = dictionaryRefs[DictionaryKind.TOY.key].orEmpty(),
-        )
-        val filledLocations = locationStat.filled
-        val filledPositions = positionStat.filled
-        val filledToys = toyStat.filled
-
-        val partnerNames = db.partnerDao().all().associate { it.id to it.name }
-
-        val weekdayRows = dao.weekdayCounts(from, to, partnerId, soloOnly).associate { it.weekday to it.count }
-        val weekdays = (0..6).map { index ->
-            // UI 顺序：周一..周日；SQL weekday: 0=周日
-            val sqlDay = if (index == 6) 0 else index + 1
-            weekdayRows[sqlDay] ?: 0
-        }
-
-        return StatsSnapshot(
-            total = total,
-            partnerCount = dao.partnerCount(from, to, partnerId, soloOnly),
-            solo = solo,
-            avgSatisfaction = round1(satisfaction.total.orZero(), satisfaction.count.orZero()),
-            avgDuration = (duration.total.orZero().toDouble() / duration.count.orZero().coerceAtLeast(1)).toInt(),
-            totalDuration = duration.total.orZero(),
-            protectionRate = if (ratedCount == 0) 0.0 else protectedCount * 100.0 / ratedCount,
-            myOrgasm = orgasm.total.orZero(),
-            partnerOrgasm = orgasm.count.orZero(),
-            avgMyOrgasm = round1(orgasm.total.orZero(), total),
-            avgPartnerOrgasm = round1(orgasm.count.orZero(), nonSolo),
-            types = namedDictionary(typeStat, total),
-            locations = namedDictionary(locationStat, filledLocations),
-            positions = namedDictionary(positionStat, filledPositions),
-            toys = namedDictionary(toyStat, filledToys),
-            initiators = named(
-                dao.initiatorCounts(from, to, partnerId, soloOnly),
-                INITIATOR_LABELS,
-                dao.initiatorCounts(from, to, partnerId, soloOnly).sumOf { it.count },
-            ),
-            weekdays = weekdays,
-            filledTypes = total,
-            filledLocations = filledLocations,
-            filledPositions = filledPositions,
-            filledToys = filledToys,
-            monthActivities = dao.monthCounts(from, to, partnerId, soloOnly).map { MonthPoint(it.month, it.count) },
-            monthDurations = dao.monthDurations(from, to, partnerId, soloOnly).map { MonthPoint(it.month, it.count) },
-            monthOrgasms = dao.monthOrgasms(from, to, partnerId, soloOnly).map { MonthPoint(it.month, it.count) },
-            partnerActivities = named(dao.observePartnerActivity(from, to, partnerId, soloOnly).first(), partnerNames, total),
-        )
-    }
-
-    private data class DictionaryStat(
-        val names: Map<String, String>,
-        val counts: Map<String, Int>,
-        val filled: Int,
-    )
-
-    /**
-     * 收集一个 kind 的字典统计：
-     * - [DictionaryStat.filled]：填写了该类关联的记录数（地点/姿势/玩具分母）；
-     * - 展示名直接取关联 label（历史真相）；同名按归一化 key 合并，同一条记录只计 1 条记录。
-     */
-    private fun collectDictionary(
-        rows: List<DictionaryRefRow>,
-    ): DictionaryStat {
-        if (rows.isEmpty()) return DictionaryStat(emptyMap(), emptyMap(), 0)
-        val names = HashMap<String, String>()
-        val counts = HashMap<String, Int>()
-        val seenRecords = HashSet<Pair<String, String>>()
-        val filledRecords = HashSet<String>()
-
-        rows.forEach { row ->
-            filledRecords += row.recordId
-            val name = row.label
-            val key = dictionaryNameKey(name)
-            if (key.isEmpty()) return@forEach
-            names.putIfAbsent(key, name)
-            if (seenRecords.add(row.recordId to key)) {
-                counts[key] = (counts[key] ?: 0) + 1
-            }
-        }
-        return DictionaryStat(
-            names = names,
-            counts = counts,
-            filled = filledRecords.size,
-        )
-    }
-
-    private fun namedDictionary(stat: DictionaryStat, denominator: Int): List<NamedCount> =
-        stat.counts.map { (key, count) ->
-            NamedCount(
-                name = stat.names[key] ?: key,
-                count = count,
-                percent = if (denominator <= 0) 0.0 else count * 100.0 / denominator,
-            )
-        }.sortedWith(compareByDescending<NamedCount> { it.count }.thenBy { it.name })
-
-    private fun named(rows: List<CountItem>, names: Map<String, String>, denominator: Int): List<NamedCount> =
-        rows.mapNotNull { row ->
-            val id = row.itemKey ?: return@mapNotNull null
-            val name = names[id] ?: return@mapNotNull null
-            NamedCount(
-                name = name,
-                count = row.count,
-                percent = if (denominator <= 0) 0.0 else row.count * 100.0 / denominator,
-            )
-        }
-
-    private fun Int?.orZero(): Int = this ?: 0
-
-    private fun round1(value: Int, count: Int): Double {
-        if (count <= 0) return 0.0
-        return String.format(Locale.US, "%.1f", value.toDouble() / count).toDouble()
     }
 }

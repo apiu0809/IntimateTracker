@@ -76,7 +76,6 @@ data class RecordEntity(
     @ColumnInfo(name = "protection_used") val protectionUsed: Protection? = null,
     @ColumnInfo(name = "my_orgasm_count") val myOrgasmCount: Int = 0,
     @ColumnInfo(name = "partner_orgasm_count") val partnerOrgasmCount: Int = 0,
-    @ColumnInfo(name = "is_solo") val isSolo: Boolean = false,
     val notes: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,

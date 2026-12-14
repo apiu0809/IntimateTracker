@@ -269,7 +269,6 @@ class AddRecordViewModel @Inject constructor(
                         protection = current.protection,
                         myOrgasmCount = current.myOrgasm,
                         partnerOrgasmCount = current.partnerOrgasm,
-                        isSolo = current.partnerIds.isEmpty(),
                         notes = current.notes,
                         partnerIds = current.partnerIds.toList(),
                         sexTypeIds = current.sexTypeIds.toList(),

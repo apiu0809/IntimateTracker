@@ -1,4 +1,4 @@
-# 当前实现规格（DB v8 全新基线 · 历史真相 label 即真相）
+# 当前实现规格（DB v8 全新基线 · 历史真相 label 即真相 · 统一和谁选择）
 
 > 本文件是**当前版本唯一的开发规格**，替代已退役的 `prd.md` / `prd-v1.1.md`。
 > 代码与测试是最终事实来源；本文只记录跨文件才能看出来的结构、口径与不变量。
@@ -12,6 +12,8 @@
 - 不存、不算、不显示卡路里。
 - 仅简体中文：只有 `res/values/strings.xml`，不新增 `values-*`，不做应用内语言切换。
 - 历史真相：删除伴侣/字典项不删除历史关联；关联行的 `label` 就是历史展示名（写入 / 改名时由 `HistoryTruth` module 维护）。字典项在记录 / 日历 / 详情 / 统计中只显示名字（不再标「（已删除）」）；伴侣仍保留「（已删除）」标记，筛选面板另标「（已归档）」。**字典/伴侣的「彻底删除」只是物理删行（字典名称随之释放），不再写墓碑。** 见 [ADR-0002](adr/0002-history-truth-label-authority.md)。
+- 和谁选择：日历 / 历史 / 统计共用 `WhoSelection` 多选模型（一个人 + 所有可筛选伴侣；5 色槽位、最多 5 项；无选择 = 全部；多选 = OR；一个人可与伴侣同选）；选项含已删 / 已归档伴侣，彻底删除的从选项与已选中剔除。统计的伴侣人数 / 排行计入作用域内仍有 `partner` 行的伴侣（含已删 / 已归档），彻底删除不计入。见 [ADR-0003](adr/0003-unified-who-selection.md)。
+- 一个人：记录没有任何伴侣关联；由关联推导，不再存 `record.is_solo`。
 
 ## 2. 技术栈与模块
 
@@ -30,12 +32,12 @@
 com.mysecret.intimatetracker
 ├── data/db        Entity / DAO / AppDatabase / Seed（默认项与建库回调；当前无迁移链）
 ├── data/history   HistoryTruth（label 真相 / 写入同步 / 改名同步 / 读取标记）
-├── data/repo      Record / Partner / Dictionary / Stats / Settings / Photo / Export
+├── data/repo      Record / Partner / Dictionary / Stats / StatsReport / Settings / Photo / Export
 ├── data/sync      BackupManager / SnapshotBuilder / BackupArchive / BackupCrypto /
 │                  BackupRetention / SettingsBackup / SyncScheduler / SyncWorker
-├── domain         枚举 / 历史真相规则 / 字典名称归一化 / 节奏计算 / 图标规则 / 筛选口径 / 中文日历 / 主题偏好
+├── domain         枚举 / 历史真相规则 / 和谁选择（WhoSelection） / 字典名称归一化 / 节奏计算 / 图标规则 / 筛选口径 / 中文日历 / 主题偏好
 ├── ui             calendar / record / history / stats / partner / dictionary /
-│                  more / prefs / lock / sync / theme / component / navigation
+│                  more / prefs / lock / sync / theme / component（含 WhoFilterSection） / navigation
 └── di             Hilt 模块
 ```
 
@@ -45,7 +47,7 @@ com.mysecret.intimatetracker
 |---|---|---|
 | `partner` | 伴侣 | PK `id`；`deleted_at` 软删、`is_archived` 归档 |
 | `dictionary_item` | 四类字典统一表（`kind` = `sex_type` / `position` / `toy` / `location`） | PK `(kind, id)`；UNIQUE `(kind, name_key)`；索引 `(kind, deleted_at, sort_order)` |
-| `record` | 记录 | PK `id`；索引 `timestamp`、`updated_at`；`is_solo` 表示没有伴侣关联 |
+| `record` | 记录 | PK `id`；索引 `timestamp`、`updated_at`；不存伴侣 / 一个人标记，均由 partner 关联推导 |
 | `photo` | 记录照片 | PK `id`；FK `record_id → record.id` CASCADE；索引 `record_id` |
 | `settings` | 键值设置 | PK `key` |
 | `record_partner_cross_ref` | 记录↔伴侣关联 + 规范 label | PK `(record_id, partner_id)`；FK `record_id → record.id` CASCADE；索引 `record_id`、`partner_id` |
@@ -61,11 +63,12 @@ com.mysecret.intimatetracker
 1. **主表软删**：`deleted_at != null` 即软删，业务查询默认过滤。彻底删除是物理删行；没有 `tombstone` 表，彻底删除不再写墓碑。
 2. **关联表只对 `record` 级联**：删记录才级联清关联；伴侣/字典项被彻底删除时，关联行与 `label` 保留。读取直接使用 `label`，不再回查父行当前名；伴侣标记由父行状态决定。
 3. **禁止 `INSERT OR REPLACE` 写既有行**：SQLite 会先物理删行再插入，触发 `record` 级联，导致照片/关联丢失。统一用 Room `@Upsert` / `@Update`。
-4. `record.is_solo = 1` 表示没有任何伴侣关联；一个人 = 没有伴侣，不再按类型名判断。
-5. **历史展示与统计**：字典项在记录列表 / 日历 / 详情 / 统计中只显示 label，**不加「（已删除）」后缀**；软删与彻底删除都保留关联与 `label`。写入 / 改名时同步 label（保存记录：父行当前名 > 旧 label > 丢弃；改名：同一事务刷新全部关联）。统计直接按 label、按归一化名字合并同名项（旧项 + 同名新项算一行），分母不因删除缩水。伴侣仍保留「（已删除）」标记，筛选面板另加「（已归档）」；伴侣人数 / 排行排除已删 / 已归档（§5、§6）。
+4. 一个人 = 没有任何 partner 关联；不存 `is_solo`，列表 / 日历 / 统计统一从关联推导，不再按类型名判断。
+5. **历史展示与统计**：字典项在记录列表 / 日历 / 详情 / 统计中只显示 label，**不加「（已删除）」后缀**；软删与彻底删除都保留关联与 `label`。写入 / 改名时同步 label（保存记录：父行当前名 > 旧 label > 丢弃；改名：同一事务刷新全部关联）。统计直接按 label、按归一化名字合并同名项（旧项 + 同名新项算一行），分母不因删除缩水。伴侣仍保留「（已删除）」标记，筛选面板另加「（已归档）」；统计的伴侣人数 / 排行计入作用域内仍存在 partner 行的伴侣（含已删 / 已归档），彻底删除不计入；已删排行名带「（已删除）」，已归档不带（§5、§6）。
 6. **字典名称同类唯一**：覆盖在用 + 已删除；归一化为 `dictionaryNameKey(name) = name.trim().lowercase(Locale.ROOT)`，由 DB 唯一索引 `(kind, name_key)` 与仓库事务查重双重保证；彻底删除物理删行后才释放名称。不同 `kind` 之间允许同名，甚至允许相同 `id`（主键含 `kind`）。
 7. `partner` 归档（`is_archived=1`）不等于删除：历史记录照常显示，筛选项保留并标「（已归档）」。
 8. **v8 全新基线**：只保留当前 7 张业务表；旧表 / 墓碑 / 兼容列不再存在。旧版本迁移链与旧备份恢复路径已删除（ADR-0001）；不再往 schema 里加“仅兼容旧版”的表或列。
+9. **和谁选择**：日历 / 历史 / 统计共用 `WhoSelection`（一个人 + 可筛选伴侣；5 色槽位、最多 5 项；无选择 = 全部；多选 = OR）；彻底删除的伴侣由各 ViewModel 用 `retainAvailable` 裁剪。
 
 数据库版本与迁移：`APP_DB_VERSION = 8`；当前没有 `Migrations` 链，schema JSON 只导出 `app/schemas/.../8.json`。`DatabaseModule.provideDatabase` 固定配置 `.addCallback(DefaultDictionaryCallback)` 与 `.setInMemoryTrackingMode(false)`，两者都不要删；v8 之后重新修改 schema 时再按 [`DB_MIGRATION.md`](DB_MIGRATION.md) 恢复迁移链与 `MigrationTest`。
 
@@ -105,8 +108,8 @@ com.mysecret.intimatetracker
 ### 4.2 日历与筛选
 
 - 自绘月历，`HorizontalPager` 左右翻月；有记录的日期高亮并显示最多 2 个图标。
-- 筛选维度只有「谁」：一个人 + 多选伴侣，组内 OR；面板顶部固定展示 5 个颜色参考块与「未筛选 / 已选 X/5」。颜色按勾选顺序分配槽位（勾选时取最小空闲槽，取消只释放自己那一格、其它不变，重选拿新空闲槽），5 色即上限：选满后未选项置灰，取消即恢复；「一个人」也占一个槽位。月历环色按槽位取，同一天命中多个已选项时先选的赢。
-- 筛选面板保留已删除 / 已归档伴侣：软删标「（已删除）」、归档标「（已归档）」；彻底删除的伴侣从筛选里剔除。
+- 筛选维度只有「和谁」：一个人 + 多选伴侣，组内 OR；日历 / 历史 / 统计共用 `WhoSelection` 与共享 `WhoFilterSection`（5 色参考块、「未筛选 / 已选 X/5」、彩色 chip）。颜色按勾选顺序分配槽位（勾选时取最小空闲槽，取消只释放自己那一格、其它不变，重选拿新空闲槽），5 色即上限：选满后未选项置灰，取消即恢复；「一个人」也占一个槽位。月历环色按槽位取，同一天命中多个已选项时先选的赢。
+- 选项来源统一为 `PartnerRepository.observeFilterable()`：保留已删除 / 已归档伴侣（软删标「（已删除）」、归档标「（已归档）」）；彻底删除的伴侣从选项与已选中剔除（各 ViewModel 用 `retainAvailable` 裁剪）。无选择 = 全部；多选 = OR；一个人可与伴侣同选。
 - 选中日列表跟随筛选；空态区分「这天没有记录」与「没有符合筛选的记录」。列表里的字典名字只显示名字，伴侣仍带「（已删除）」标记。
 - 节奏卡：距上次天数 / 上次记录 / 通常间隔 / 最长间隔 + 进度环；点击看星期分布与设置。
 - 节奏设置 7 项：配色、中性上限、长间隔阈值、周单位、只算与伴侣、统计范围天数、显示最长间隔。
@@ -114,22 +117,23 @@ com.mysecret.intimatetracker
 ### 4.3 历史
 
 - 左滑「活动 / 相册」：活动按月 → 日分组；相册 3 列网格 + 大图预览/删除。
-- 筛选：开始/结束日期 + 谁（一个人/多选伴侣）；筛选按钮带已选数量角标；起止冲突自动清另一端；活动与相册共用同一筛选结果。
+- 筛选：开始/结束日期 + 和谁（`WhoSelection`，与日历 / 统计共用 5 色槽位模型）；筛选按钮带已选数量角标（日期范围算 1 项 + 和谁已选数）；起止冲突自动清另一端；活动与相册共用同一筛选结果。底部面板同时展示共享的 5 色参考块与「已选 X/5」。
 - 记录行 / 详情 / 日历的字典名字走历史真相规则（§3 不变量 5）：直接使用关联 `label`，只显示名字、不加「（已删除）」；彻底删除后重建的同名旧项与新项在统计里合并。
 
 ## 5. 统计
 
 - 9 个页签：总览 / 性爱类型 / 地点 / 姿势 / 情趣用品 / 主动方 / 活动 / 高潮 / 时长。
-- 范围三态：全部（含一个人）/ 一个人 / 某个伴侣。
+- **和谁**：多选（一个人 + 可筛选伴侣；无选择 = 全部；多选 OR；一个人可与伴侣同选），与日历 / 历史共用 `WhoSelection` 与 `WhoFilterSection`；选项含已删 / 已归档伴侣，彻底删除的剔除；统计页用底部面板选择并可清除。已删 / 已归档伴侣也计入伴侣人数与排行（无筛选时同样计入）；彻底删除的伴侣不计入。
 - 期间：最近 7 天 / 最近 30 天 / 逐月比较 / 逐年比较 / 自订比较 / 全部时间；比较模式会取紧邻的等长上一区间，总览卡显示增减值。
 - 总览 11 张卡：活动、伴侣人数、一个人、平均满意度、平均时长、总时长、防护措施、高潮、高潮（伴侣）、平均高潮次数、平均高潮次数（伴侣）。
+- **一个人 / 有伴侣**：一个人 = 没有任何伴侣关联（`partnerRefs` 为空），由关联推导；平均高潮次数（伴侣）分母 = 有伴侣记录数（`total - solo`）。
 - 百分比分母：类型 = 全部记录；地点/姿势/情趣用品 = 有该关联的记录数；主动方 = 已填主动方的记录；防护 = 有伴侣且填了「有/没有」的记录（「不确定」不进分母）。
-- 字典排行（`StatsRepository` + `StatsDao.dictionaryRefs`）：
-  - `dictionaryRefs` 返回过滤后的 `(kind, recordId, label)` 关联行；`label` 即展示名，不再读取 `dictionary_item` 全表或 `dictionaryHistoryLabels`。按 `dictionaryNameKey` 归一化名字合并，并按 `(recordId, nameKey)` 对**记录**去重：同一条记录同时关联「旧的已彻底删除同名项」和「新建同名项」时，合并后的这一项只计 1 条记录，避免 count 大于分母 / 百分比超过 100%；空白 label 不计入排行。
-  - 分母口径不变，且不因字典项软删/彻底删除缩水：类型 = 全部记录；地点/姿势/玩具 = 有该 kind 关联的记录数（同一批 `dictionaryRefs` 里按 `recordId` 去重得到，不另发查询）。
-  - 彻底删除旧项后重建同名项（新 id）会合并为一行；若新项之后改成别的名字，旧项 label 与新项 label 按各自归一化名分别成行。
-- 伴侣人数与排行排除已删/已归档伴侣；记录里的归档伴侣照常显示、已删伴侣标「（已删除）」。
-- 统计口径固定在 `StatsRepository` / `StatsDao`，黄金用例在 `app/src/androidTest/.../StatsGoldenTest.kt`。
+- **实现**：`StatsDao` 只做 3 条范围加载（`recordsBetween` / `dictionaryRefsBetween` / `partnerRefsBetween`，`deleted_at IS NULL` + `timestamp BETWEEN`）；`StatsReport.build(records, dictionaryRefs, partnerRefs, partners, who, zone)` 纯函数完成 who 过滤与全部指标；`StatsRepository.load(from, to, who, zone)` 加载后交给它，不再保留 15 条重复 scope 的聚合 SQL。期间 / 上一区间仍在 `StatisticsViewModel`（候选 03 再收进本地时间 module）。
+- **字典排行**：直接使用 `record_dictionary_ref.label`（label 即展示名），不读 `dictionary_item` 全表或 `dictionaryHistoryLabels`。按 `dictionaryNameKey` 归一化名字合并，并按 `(recordId, nameKey)` 对**记录**去重（同一条记录同时关联旧已删同名项与新建同名项只计 1 条）；空白 label 不计入排行但计入该 kind 的 filled。类型百分比分母 = 全部记录；地点/姿势/玩具 = 有该 kind 关联的记录数（同一批 `dictionaryRefs` 按 `recordId` 去重，不另发查询）；`filledTypes` 只表示「有类型关联的记录数」，供类型页页头展示，不参与百分比分母。彻底删除旧项后重建同名新项合并为一行；若新项之后改名，旧项 label 与新项 label 按各自归一化名分别成行。
+- **伴侣人数与排行**：作用域内被记录关联、且 `partner` 表仍存在该行的伴侣都计入（含已删 / 已归档，无筛选时同样计入）；彻底删除（物理删行）的伴侣不计入。排行名 = 关联 `label` + `partnerDisplayName(label, deleted)`：已删带「（已删除）」，已归档不带；百分比分母沿用 `total`，按次数降序、名字升序；`partnerCount` 与排行条目数一致。多选只筛选记录，命中记录里关联的仍存在伴侣都计入。
+- **主动方**：仅非空 `initiator`；分母 = 填写了主动方的记录数；标签与顺序由 `INITIATOR_LABELS` 定义；`InitiatorLabelsTest` 兜底枚举齐全。
+- **星期 / 月度**：按传入 `zone` 的本地日期计算；星期顺序周一..周日；月度按 `yyyy-MM` 升序，有记录的月份都会出现（时长 / 高潮为 0 也给点）。
+- 统计口径固定在 `StatsReport` / `StatsRepository`，黄金用例在 `app/src/androidTest/.../StatsGoldenTest.kt`。
 
 ## 6. 伴侣与字典
 
@@ -193,8 +197,8 @@ com.mysecret.intimatetracker
 
 ## 9. 测试与验证
 
-- JVM 单测：`app/src/test/`，覆盖历史真相纯规则（`HistoryTruthRulesTest`）、节奏算法、图标规则、筛选口径、中文日历、字典名称归一化（`DictionaryNamesTest`）、默认项数量/名称、备份归档/加密/保留、设置白名单、主题取色、WebDAV URL 等。
-- 仪器测试：`app/src/androidTest/`，覆盖 Room 基线（无迁移链）、历史真相写入 / 改名同步 / 标记 / 幽灵项（`HistoryTruthModuleTest`）、字典/记录仓库与编辑器冲突交互（`DictionaryViewModelTest`）、统计黄金用例（含同名合并）、清空、备份流程（当前基线恢复 / 旧版本拒绝 / 不补默认项）、筛选、WebDAV 客户端。
+- JVM 单测：`app/src/test/`，覆盖历史真相纯规则（`HistoryTruthRulesTest`）、和谁选择纯规则（`WhoSelectionTest`）、统计报告（`StatsReportTest`）、节奏算法、图标规则、筛选口径、中文日历、字典名称归一化（`DictionaryNamesTest`）、默认项数量/名称、备份归档/加密/保留、设置白名单、主题取色、WebDAV URL 等。
+- 仪器测试：`app/src/androidTest/`，覆盖 Room 基线（无迁移链、无 `is_solo`）、历史真相写入 / 改名同步 / 标记 / 幽灵项（`HistoryTruthModuleTest`）、字典/记录仓库与编辑器冲突交互（`DictionaryViewModelTest`）、统计黄金用例（多选 / 一个人+伴侣 / 已删 / 已归档 / 同名合并）、清空、备份流程（当前基线恢复 / 旧版本拒绝 / 不补默认项）、筛选、WebDAV 客户端。
 - 每次改动至少运行：
 
   ```powershell

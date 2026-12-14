@@ -34,7 +34,6 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilledTonalToggleButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,7 +66,7 @@ import com.mysecret.intimatetracker.data.db.RecordListRow
 import com.mysecret.intimatetracker.ui.component.AppBottomSheet
 import com.mysecret.intimatetracker.ui.component.RecordRowItem
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
-import com.mysecret.intimatetracker.ui.component.filterLabel
+import com.mysecret.intimatetracker.ui.component.WhoFilterSection
 import com.mysecret.intimatetracker.ui.component.rememberAnimationsEnabled
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -354,13 +353,16 @@ private fun HistoryFilterSheet(
         onDismiss = onDismiss,
         actionLabel = "清除",
         onAction = viewModel::clearFilter,
+        actionEnabled = filter.isActive,
     ) {
-        Text(
-            text = if (filter.isActive) "已筛选 ${filter.activeCount} 项" else "未筛选",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(20.dp))
+        if (filter.isActive) {
+            Text(
+                text = "已筛选 ${filter.activeCount} 项",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
+        }
         Text(
             text = "日期范围",
             style = MaterialTheme.typography.titleSmallEmphasized,
@@ -386,24 +388,12 @@ private fun HistoryFilterSheet(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(8.dp))
-        androidx.compose.foundation.layout.FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            // M3 1.5 的 FilterChip 按 ChipShapes 自动做「圆角 -> 全圆角」形变
-            ExpressiveFilterChip(
-                selected = filter.onlySolo,
-                onClick = viewModel::toggleOnlySolo,
-                label = stringResource(R.string.filter_solo),
-            )
-            partners.forEach { partner ->
-                ExpressiveFilterChip(
-                    selected = partner.id in filter.partnerIds,
-                    onClick = { viewModel.togglePartner(partner.id) },
-                    label = partner.filterLabel(),
-                )
-            }
-        }
+        WhoFilterSection(
+            who = filter.who,
+            partners = partners,
+            onTogglePartner = viewModel::togglePartner,
+            onToggleSolo = viewModel::toggleOnlySolo,
+        )
     }
 
     if (pickingStart || pickingEnd) {
@@ -430,21 +420,6 @@ private fun HistoryFilterSheet(
             androidx.compose.material3.DatePicker(state = state)
         }
     }
-}
-
-/** 历史筛选 chip：沿用 FilterChip 的 expressive 形状形变，只强调标题字重。 */
-@Composable
-private fun ExpressiveFilterChip(selected: Boolean, onClick: () -> Unit, label: String) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLargeEmphasized,
-            )
-        },
-    )
 }
 
 @Composable

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,6 +34,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -60,6 +62,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,8 +74,12 @@ import kotlinx.coroutines.launch
 import com.mysecret.intimatetracker.data.repo.MonthPoint
 import com.mysecret.intimatetracker.data.repo.NamedCount
 import com.mysecret.intimatetracker.data.repo.StatsSnapshot
+import com.mysecret.intimatetracker.domain.WHO_SELECTION_LIMIT
+import com.mysecret.intimatetracker.domain.WhoSelection
+import com.mysecret.intimatetracker.ui.component.AppBottomSheet
 import com.mysecret.intimatetracker.ui.component.EmptyState
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
+import com.mysecret.intimatetracker.ui.component.WhoFilterSection
 import com.mysecret.intimatetracker.ui.component.pressScale
 import com.mysecret.intimatetracker.ui.component.rememberAnimationsEnabled
 import java.util.Locale
@@ -98,6 +105,7 @@ fun StatisticsScreen(viewModel: StatisticsViewModel = hiltViewModel()) {
     val snapshot = statsData.current
     val partners by viewModel.partners.collectAsStateWithLifecycle()
     var showCustomRange by remember { mutableStateOf(false) }
+    var showWhoFilter by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val scope = rememberCoroutineScope()
     val motion = MaterialTheme.motionScheme
@@ -144,12 +152,11 @@ fun StatisticsScreen(viewModel: StatisticsViewModel = hiltViewModel()) {
             }
             FilterRow(
                 period = viewModel.period,
-                target = viewModel.target,
-                partners = partners,
+                who = viewModel.who,
                 onPeriod = { picked ->
                     if (picked == StatsPeriod.CUSTOM) showCustomRange = true else viewModel.selectPeriod(picked)
                 },
-                onTarget = viewModel::selectTarget,
+                onWho = { showWhoFilter = true },
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -181,15 +188,22 @@ fun StatisticsScreen(viewModel: StatisticsViewModel = hiltViewModel()) {
             },
         )
     }
+
+    if (showWhoFilter) {
+        WhoFilterSheet(
+            viewModel = viewModel,
+            partners = partners,
+            onDismiss = { showWhoFilter = false },
+        )
+    }
 }
 
 @Composable
 private fun FilterRow(
     period: StatsPeriod,
-    target: StatsTarget,
-    partners: List<PartnerEntity>,
+    who: WhoSelection,
     onPeriod: (StatsPeriod) -> Unit,
-    onTarget: (StatsTarget) -> Unit,
+    onWho: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -212,37 +226,95 @@ private fun FilterRow(
                 )
             }
         }
-        val whoLabel = when (val current = target) {
-            StatsTarget.All -> stringResource(R.string.stats_partner_all)
-            StatsTarget.Solo -> stringResource(R.string.filter_solo)
-            is StatsTarget.Partner -> partners.firstOrNull { it.id == current.id }?.name
-                ?: stringResource(R.string.stats_partner_all)
-        }
-        FilterChipBox(caption = "和谁", label = whoLabel, modifier = Modifier.weight(1f)) { dismiss ->
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.stats_partner_all)) },
-                onClick = {
-                    onTarget(StatsTarget.All)
-                    dismiss()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.filter_solo)) },
-                onClick = {
-                    onTarget(StatsTarget.Solo)
-                    dismiss()
-                },
-            )
-            partners.forEach { partner ->
-                DropdownMenuItem(
-                    text = { Text(partner.name) },
-                    onClick = {
-                        onTarget(StatsTarget.Partner(partner.id))
-                        dismiss()
+        // 「和谁」与日历 / 历史共用多选模型：无选择显示「全部」，有选择显示「已选 X/5」；
+        // 点击打开底部面板，不再用单选下拉。
+        FilterBox(
+            caption = "和谁",
+            label = if (who.isActive) {
+                stringResource(R.string.calendar_filter_selected, who.activeCount, WHO_SELECTION_LIMIT)
+            } else {
+                stringResource(R.string.stats_partner_all)
+            },
+            active = who.isActive,
+            onClick = onWho,
+            modifier = Modifier.weight(1f),
+            trailing = {
+                Icon(
+                    imageVector = Icons.Outlined.FilterList,
+                    contentDescription = null,
+                    tint = if (who.isActive) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
                     },
+                    modifier = Modifier.size(20.dp),
                 )
-            }
+            },
+        )
+    }
+}
+
+/**
+ * 筛选条目的外框：小字标题压在上边框，主体是 56dp 的圆角块；[trailing] 放箭头或图标。
+ * 筛选生效时用 secondaryContainer 标出，与日历筛选按钮的激活态一致。
+ */
+@Composable
+private fun FilterBox(
+    caption: String,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit,
+) {
+    val shape = MaterialTheme.shapes.large
+    val interactionSource = remember { MutableInteractionSource() }
+    val container = if (active) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val contentColor = if (active) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .pressScale(interactionSource)
+                .clip(shape)
+                .background(container, shape)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    onClick = onClick,
+                )
+                .padding(start = 16.dp, end = 12.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = 24.dp),
+            )
+            Box(Modifier.align(Alignment.CenterEnd)) { trailing() }
         }
+        Text(
+            text = caption,
+            style = MaterialTheme.typography.labelSmallEmphasized,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .offset(x = 12.dp, y = (-7).dp)
+                .background(MaterialTheme.colorScheme.background)
+                .padding(horizontal = 4.dp),
+        )
     }
 }
 
@@ -255,8 +327,6 @@ private fun FilterChipBox(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val motion = MaterialTheme.motionScheme
-    val shape = MaterialTheme.shapes.large
-    val interactionSource = remember { MutableInteractionSource() }
     // 展开时箭头翻半圈，收起时回正，跟随主题动效曲线
     val arrowRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
@@ -264,43 +334,20 @@ private fun FilterChipBox(
         label = "filterArrow",
     )
     Box(modifier = modifier) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .pressScale(interactionSource)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainer, shape)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = LocalIndication.current,
-                ) { expanded = true }
-                .padding(start = 16.dp, end = 12.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(end = 24.dp),
-            )
-            Icon(
-                imageVector = Icons.Filled.ArrowDropDown,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .graphicsLayer { rotationZ = arrowRotation },
-            )
-        }
-        Text(
-            text = caption,
-            style = MaterialTheme.typography.labelSmallEmphasized,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .offset(x = 12.dp, y = (-7).dp)
-                .background(MaterialTheme.colorScheme.background)
-                .padding(horizontal = 4.dp),
+        FilterBox(
+            caption = caption,
+            label = label,
+            active = false,
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth(),
+            trailing = {
+                Icon(
+                    imageVector = Icons.Filled.ArrowDropDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.graphicsLayer { rotationZ = arrowRotation },
+                )
+            },
         )
         DropdownMenu(
             expanded = expanded,
@@ -310,6 +357,30 @@ private fun FilterChipBox(
         ) {
             content { expanded = false }
         }
+    }
+}
+
+/** 统计的「和谁」底部面板：与日历 / 历史共用 [WhoFilterSection]，无选择 = 全部。 */
+@Composable
+private fun WhoFilterSheet(
+    viewModel: StatisticsViewModel,
+    partners: List<PartnerEntity>,
+    onDismiss: () -> Unit,
+) {
+    val who = viewModel.who
+    AppBottomSheet(
+        title = stringResource(R.string.stats_filter_title),
+        onDismiss = onDismiss,
+        actionLabel = stringResource(R.string.calendar_filter_clear),
+        onAction = viewModel::clearWho,
+        actionEnabled = who.isActive,
+    ) {
+        WhoFilterSection(
+            who = who,
+            partners = partners,
+            onTogglePartner = viewModel::togglePartner,
+            onToggleSolo = viewModel::toggleOnlySolo,
+        )
     }
 }
 
@@ -372,7 +443,9 @@ private fun OverviewTab(snapshot: StatsSnapshot, previous: StatsSnapshot?) {
                     ),
                     Triple(
                         stringResource(R.string.stats_card_protection),
-                        if (snapshot.partnerCount == 0) "—" else "${snapshot.protectionRate.roundToInt()}%",
+                        // 有伴侣关联的记录才进防护分母；伴侣行全部被彻底删除时 partnerCount 会是 0，
+                        // 但记录仍不是「一个人」，不能据此把防护卡显示成「—」。
+                        if (snapshot.solo == snapshot.total) "—" else "${snapshot.protectionRate.roundToInt()}%",
                         diff(snapshot.protectionRate, previous?.protectionRate),
                     ),
                     Triple(
@@ -412,7 +485,7 @@ private fun OverviewTab(snapshot: StatsSnapshot, previous: StatsSnapshot?) {
             }
         }
 
-        // 「和谁」排行：伴侣 + 一个人。一个人按 is_solo 统计，没有伴侣记录时也要显示，
+        // 「和谁」排行：伴侣 + 一个人。一个人按「没有伴侣关联」统计，没有伴侣记录时也要显示，
         // 否则筛到「一个人」时这一块会整个消失。
         if (snapshot.partnerActivities.isNotEmpty() || snapshot.solo > 0) {
             item { SectionTitle(stringResource(R.string.stats_partner_rank)) }

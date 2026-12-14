@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.mysecret.intimatetracker.data.db.CalendarEntry
 import com.mysecret.intimatetracker.data.db.PartnerEntity
 import com.mysecret.intimatetracker.data.db.RecordListRow
 import com.mysecret.intimatetracker.data.repo.PartnerRepository
@@ -15,8 +14,7 @@ import com.mysecret.intimatetracker.data.repo.SettingsRepository
 import com.mysecret.intimatetracker.data.repo.RhythmStats
 import com.mysecret.intimatetracker.domain.RecordIcons
 import com.mysecret.intimatetracker.domain.RhythmSettings
-import com.mysecret.intimatetracker.domain.matchesWho
-import com.mysecret.intimatetracker.ui.theme.PartnerColors
+import com.mysecret.intimatetracker.domain.WhoSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,54 +29,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import javax.inject.Inject
-
-/**
- * 日历筛选：和谁（「一个人」+ 伴侣，可多选），组内 OR。
- *
- * 「一个人」只看有没有伴侣关联（[matchesWho]），不看类型名——没选伴侣就是一个人，
- * 一个人就是自慰，即使类型里什么都没选。
- *
- * 颜色按「勾选顺序」分配：勾选时占一个色板槽位，取消只释放自己那一格，
- * 其它已选条件的颜色永远不动（重新勾选拿当前空闲的槽，不会恢复旧颜色）。
- * 色板只有 5 色 ⇒ 最多同时选 5 项（「一个人」也占一格），选满后其余选项置灰。
- */
-data class CalendarFilter(
-    /** 伴侣 id → 色板槽位（0..4）。 */
-    val partnerSlots: Map<String, Int> = emptyMap(),
-    /** 「一个人」占的槽位；null 表示未选。 */
-    val soloSlot: Int? = null,
-) {
-    /** 已选伴侣（筛选口径用，顺序不参与判断）。 */
-    val partnerIds: Set<String> get() = partnerSlots.keys
-    val onlySolo: Boolean get() = soloSlot != null
-    val activeCount: Int get() = partnerSlots.size + (if (onlySolo) 1 else 0)
-    val isActive: Boolean get() = activeCount > 0
-
-    /** 色板用满，未选中的选项要置灰。 */
-    val isFull: Boolean get() = activeCount >= PartnerColors.palette.size
-
-    fun matches(entry: CalendarEntry): Boolean =
-        matchesWho(partnerIds, onlySolo, entry.partnerIdList)
-
-    /** 勾选：拿当前最小空闲槽位；取消：只释放自己这一格。 */
-    fun togglePartner(partnerId: String): CalendarFilter = when {
-        partnerId in partnerSlots -> copy(partnerSlots = partnerSlots - partnerId)
-        isFull -> this
-        else -> copy(partnerSlots = partnerSlots + (partnerId to nextFreeSlot()))
-    }
-
-    fun toggleSolo(): CalendarFilter = when {
-        soloSlot != null -> copy(soloSlot = null)
-        isFull -> this
-        else -> copy(soloSlot = nextFreeSlot())
-    }
-
-    /** 最小的空闲槽位；[isFull] 为 true 时调用方不会走到这里。 */
-    private fun nextFreeSlot(): Int {
-        val used = partnerSlots.values + listOfNotNull(soloSlot)
-        return (0 until PartnerColors.palette.size).first { it !in used }
-    }
-}
 
 data class DayStyle(
     val icons: List<String>,
@@ -111,15 +61,16 @@ class CalendarViewModel @Inject constructor(
     var rhythmSettings by mutableStateOf(RhythmSettings())
         private set
 
-    var filter by mutableStateOf(CalendarFilter())
+    /** 当前「和谁」选择；纯规则（槽位 / 5 项上限 / 裁剪 / 匹配）见 [WhoSelection]。 */
+    var filter by mutableStateOf(WhoSelection())
         private set
 
-    val partners: StateFlow<List<PartnerEntity>> = partnerRepository.observeFilterable()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val partnerList = MutableStateFlow<List<PartnerEntity>>(emptyList())
+    val partners: StateFlow<List<PartnerEntity>> = partnerList
 
     private val monthFlow = MutableStateFlow(YearMonth.from(today))
     private val dayFlow = MutableStateFlow(today)
-    private val filterFlow = MutableStateFlow(CalendarFilter())
+    private val filterFlow = MutableStateFlow(WhoSelection())
     private val rhythmSettingsFlow = MutableStateFlow(RhythmSettings())
 
     val dayStyles: StateFlow<Map<LocalDate, DayStyle>> = combine(
@@ -127,7 +78,7 @@ class CalendarViewModel @Inject constructor(
         filterFlow,
     ) { entries, activeFilter ->
         entries
-            .filter { activeFilter.matches(it) }
+            .filter { activeFilter.matches(it.partnerIdList) }
             .sortedBy { it.timestamp }
             .groupBy { toDate(it.timestamp) }
             .mapValues { (_, list) ->
@@ -147,24 +98,19 @@ class CalendarViewModel @Inject constructor(
         },
         filterFlow,
     ) { rows, activeFilter ->
-        if (!activeFilter.isActive) {
-            rows
-        } else {
-            rows.filter {
-                matchesWho(activeFilter.partnerIds, activeFilter.onlySolo, it.partnerIdList)
-            }
-        }
+        // 无选择时 matches 命中全部记录；有选择时只显示命中的记录
+        rows.filter { activeFilter.matches(it.partnerIdList) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
-        // 彻底删除（物理删行）的伴侣从筛选里剔除；软删 / 归档保留，否则他们名下的记录筛不到
+        // 彻底删除（物理删行）的伴侣从筛选里剔除；软删 / 归档保留，否则他们名下的记录筛不到。
+        // 直接收集 observeFilterable，不经过 StateFlow 的初始空列表，避免列表首帧出来前误清已选。
         viewModelScope.launch {
-            partners.collect { list ->
+            partnerRepository.observeFilterable().collect { list ->
+                partnerList.value = list
                 val availableIds = list.mapTo(HashSet()) { it.id }
-                val keptSlots = filter.partnerSlots.filterKeys { it in availableIds }
-                if (keptSlots.size != filter.partnerSlots.size) {
-                    applyFilter(filter.copy(partnerSlots = keptSlots))
-                }
+                val retained = filter.retainAvailable(availableIds)
+                if (retained != filter) applyFilter(retained)
             }
         }
         viewModelScope.launch {
@@ -179,7 +125,7 @@ class CalendarViewModel @Inject constructor(
                 filterFlow,
             ) { entries, settings, filter ->
                 // 节奏卡跟随日历筛选：只统计被筛选的记录
-                RhythmCalculator.compute(entries.filter { filter.matches(it) }, settings)
+                RhythmCalculator.compute(entries.filter { filter.matches(it.partnerIdList) }, settings)
             }
                 .collect { rhythm = it }
         }
@@ -203,12 +149,12 @@ class CalendarViewModel @Inject constructor(
         monthFlow.value = target
     }
 
-    fun applyFilter(value: CalendarFilter) {
+    fun applyFilter(value: WhoSelection) {
         filter = value
         filterFlow.value = value
     }
 
-    fun clearFilter() = applyFilter(CalendarFilter())
+    fun clearFilter() = applyFilter(WhoSelection())
 
     fun togglePartner(id: String) = applyFilter(filter.togglePartner(id))
 

@@ -1,6 +1,6 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照：2026-12-15 · **架构改造开发基线（未发版）**：DB **v8 全新安装基线**；历史真相 **label 即真相** 已落地。
+> 快照：2026-12-15 · **架构改造开发基线（未发版）**：DB **v8 全新安装基线**；历史真相 **label 即真相** 已落地；**统一「和谁」选择（WhoSelection）与统计报告（StatsReport）** 已落地。
 > 上一发布：**v1.16.0**（versionCode 71，DB v7，2026-12-15）。
 > 用途：接手/继续开发时的最短上下文。先读 [`README.md`](README.md)、[`GLOSSARY.md`](GLOSSARY.md) 与 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
@@ -14,32 +14,46 @@
   - 列表 / 日历 SQL 读 `x.label` + 伴侣删除状态位，不再 join 字典表取名字、不再在 SQL 拼后缀；`RecordListRow` / `CalendarEntry` 用 `partnerNamesFromCsv` 渲染标记。
   - 详情 / 编辑表单 / 筛选 / 统计都走 module 规则；统计直接按 label + `dictionaryNameKey` 合并去重，已移除 `dictionaryHistoryLabels` 与 `dictionary_item` 全表读取。
   - `DeletedLabels.kt` 已移除；`DictionaryRepository` / `PartnerRepository` / `RecordRepository` 注入 `HistoryTruth`（保留测试用次级构造）。
-- **已验证**（2026-12-15，Pixel_10_Pro 模拟器 Android 17 / x86_64，`-PwithX86`）：JVM **137/137**、仪器 **119/119** 通过；`assembleDebug`、`lintDebug` 通过。当前未发版，`versionName` / `versionCode` 未改。
-- 其余架构候选（和谁选择 / 本地时间 / 记录表单 / 备份媒体）尚未实施；方案见本轮评审与 `GLOSSARY.md` 后续扩展。
+- **和谁选择 / 统计报告 module 已落地**（[ADR-0003](docs/adr/0003-unified-who-selection.md)）：
+  - `domain/WhoSelection.kt`：`partnerSlots` + `soloSlot`，`WHO_SELECTION_LIMIT = 5`；`togglePartner` / `toggleSolo` / `retainAvailable` / `matches` / `activeCount` / `isFull`；匹配复用 `domain/WhoFilter.kt` 的 `matchesWho`。
+  - 日历 / 历史 / 统计共用 `WhoSelection`：选项来源统一为 `PartnerRepository.observeFilterable()`（一个人 + 含已删 / 已归档伴侣）；无选择 = 全部；多选 = OR；一个人可与伴侣同选；三处 ViewModel 用 `retainAvailable` 剔除彻底删除的伴侣（直接 collect `observeFilterable()`，避免初始空列表误清）。
+  - `CalendarFilter` 与 `StatsTarget` 已删除；`CalendarViewModel.filter: WhoSelection`，`HistoryFilter(who, start, end)`，`StatsQuery(period, who, start, end)`；共享 UI `ui/component/WhoFilterSection.kt`（5 色参考块、未筛选 / 已选 X/5、彩色 chip、选满置灰、`filterLabel()`）；日历环色仍只在 `RingColor.kt` 按槽位取 `PartnerColors`；历史保留日期范围（角标 = 日期范围 1 项 + 和谁已选数）；统计「和谁」改为多选 bottom sheet，无选择显示「全部」。
+  - `record.is_solo` 已从 `RecordEntity` / `RecordDraft` / `RecordRepository` / `AddRecordViewModel` / 全部 SQL 与 fixture 删除；一个人 = 没有任何 partner 关联，`RecordListRow.solo` / `CalendarEntry.solo` 继续由 `partnerIdList` 推导，统计由 `partnerRefs` 推导。`APP_DB_VERSION` 仍为 8，已重新生成 `8.json`（v8 未发版，不新增 v9）。
+  - `StatsDao` 只剩 3 条范围加载（`recordsBetween` / `dictionaryRefsBetween` / `partnerRefsBetween`）；`data/repo/StatsReport.kt` 的纯 `build(records, dictionaryRefs, partnerRefs, partners, who, zone)` 一次完成 who 过滤与全部指标；`StatsRepository.load(from, to, who, zone)` 加载后交给它；15 条重复 scope 的聚合 SQL 与 `CountItem` / `WeekdayCount` / `MonthCount` / `SumRow` 已删除。
+  - 统计新口径：伴侣人数 / 排行计入作用域内被记录关联且 `partner` 行仍存在的伴侣（含已删 / 已归档，无筛选时同样计入）；彻底删除不计入；排行名 = 关联 label + `partnerDisplayName(label, deleted)`（已删带「（已删除）」、已归档不带）；百分比分母 = `total`；多选只筛选记录。字典 label 合并 / 同记录去重 / 分母、防护分母、平均伴侣高潮分母、主动方、星期、月度均按 `ARCHITECTURE.md` §5。
+- **已验证**（2026-12-15，Pixel_10_Pro 模拟器 Android 17 / x86_64，`-PwithX86`）：JVM **158/158**（20 suites）、仪器 **128/128** 通过；`assembleDebug`、`lintDebug` 通过。当前未发版，`versionName` / `versionCode` 未改。
+- 其余架构候选（本地时间 / 记录表单 / 备份媒体）尚未实施；03–05 需要先按评审与用户确认关键口径，再开始。
 
 ## 2. 不要破坏的不变量
 
 1. **label 即真相**：关联行 `label` 是唯一展示名；写入记录 / 改名必须经 `HistoryTruth` 或 repository，读取不查父行当前名。绕过 module 直接改父行不会改写历史展示名。
 2. 写既有行只用 `@Upsert` / `@Update`，**禁止 `INSERT OR REPLACE`**（会触发 `record` 级联，丢照片/关联）。
 3. 关联表只对 `record` 级联，保留 `label`；伴侣 / 字典项被彻底删除不删关联、不写墓碑；字典彻底删除只释放名称。
-4. `record.is_solo` 表示没有伴侣；保存时按实际解析出的 partner 关联计算（`links.partners.isEmpty()`）。
-5. **schema v8 是全新基线**：不再保留旧表 / 墓碑 / 兼容列；v8 之前不迁移；后续 schema 改动从 v8 起重新建立迁移链（`docs/DB_MIGRATION.md`）。
+4. **一个人** = 没有任何 partner 关联；不存 `record.is_solo`，列表 / 日历 / 统计统一从关联推导，不再按类型名判断。
+5. **schema v8 是全新基线**：不再保留旧表 / 墓碑 / 兼容列；v8 之前不迁移；v8 发版后任何 schema 改动从 v8 起建立迁移链（`docs/DB_MIGRATION.md`）。v8 预发布期候选 02 删除了 `is_solo` 并重生成 `8.json`；此前生成的含 `is_solo` 的 v8 库不兼容。
 6. **字典名称同类唯一**：在用 + 已删除都占名；`dictionaryNameKey = trim + lowercase(Locale.ROOT)`；DB 唯一索引 + 仓库事务查重；彻底删除物理删行才释放。
 7. **默认项只由首次建库写入**：`DefaultDictionaryCallback` / `DefaultDictionarySeeder`；启动、重启、恢复、清空后都不 seed；恢复不补默认项。测试 / 临时库需要默认项时显式加回调。
-8. **历史展示与统计**：字典项只显示 label（无「（已删除）」）；伴侣保留「（已删除）」，筛选另加「（已归档）」；统计按归一化名字合并、同一记录只计一次；分母不因删除缩水；伴侣人数 / 排行排除已删 / 已归档。
+8. **历史展示与统计**：字典项只显示 label（无「（已删除）」）；伴侣保留「（已删除）」，筛选另加「（已归档）」；统计按归一化名字合并、同一记录只计一次；分母不因删除缩水；伴侣人数 / 排行计入作用域内仍存在 `partner` 行的伴侣（含已删 / 已归档），彻底删除不计入；已删排行名带「（已删除）」，已归档不带。
 9. **备份**：单设备、单向、整包替换；只接受当前 DB v8 基线备份；旧备份返回 `TooOld`；`DELETE_ORDER / INSERT_ORDER` 覆盖除 `settings` 外的 6 张表；恢复不 seed。
 10. **Room 两个坑**：清空不要用 `RoomDatabase.clearAllTables()`，走 `ExportManager.clearAll()` 自删表；`DatabaseModule` 的 `setInMemoryTrackingMode(false)` 不要删。
-11. 颜色只来自 `SeedScheme` / 主题角色；仅简体中文。
+11. 颜色只来自 `SeedScheme` / 主题角色；筛选槽位色只来自 `PartnerColors` 的 5 色板；仅简体中文。
+12. **和谁选择**：日历 / 历史 / 统计共用 `WhoSelection`（一个人 + 可筛选伴侣；5 色槽位、最多 5 项；无选择 = 全部；多选 = OR）；彻底删除的伴侣由 ViewModel 用 `retainAvailable` 裁剪；`matchesWho` 是唯一匹配口径。
 
 ## 3. 代码地图（改哪里）
 
 | 需求 | 入口 |
 |---|---|
 | 历史真相 / label 规则 | `domain/HistoryTruth.kt`、`data/history/HistoryTruth.kt` |
+| 和谁选择纯规则 / 槽位 / 上限 / 裁剪 | `domain/WhoSelection.kt`、`domain/WhoFilter.kt` |
+| 共享筛选 UI（三页共用） | `ui/component/WhoFilterSection.kt`、`ui/theme/PartnerColors.kt` |
+| 日历筛选 / 环色 | `ui/calendar/CalendarViewModel.kt`、`CalendarScreen.kt`、`RingColor.kt` |
+| 历史筛选（日期 + 和谁） | `ui/history/HistoryViewModel.kt`、`HistoryScreen.kt` |
+| 统计筛选 / 期间 / 数据流 | `ui/stats/StatisticsViewModel.kt`、`StatisticsScreen.kt` |
+| 统计报告（纯计算） | `data/repo/StatsReport.kt` |
+| 统计范围加载 | `data/db/StatsDao.kt`、`data/repo/StatsRepository.kt` |
 | 记录保存 / 详情 / 编辑幽灵项 | `data/repo/RecordRepository.kt`、`ui/record/RecordDetailViewModel.kt`、`AddRecordViewModel.kt` |
-| 列表 / 日历展示名 | `data/db/Daos.kt` 的 `RecordDao` 查询与 `RecordListRow` / `CalendarEntry` |
-| 统计 | `data/repo/StatsRepository.kt`、`data/db/StatsDao.kt`、`ui/stats/*` |
-| 字典 / 伴侣改名同步 | `DictionaryRepository.kt`、`PartnerRepository.kt`（调 `HistoryTruth.sync*`） |
+| 列表 / 日历展示名 + solo 推导 | `data/db/Daos.kt` 的 `RecordDao` 查询与 `RecordListRow` / `CalendarEntry` |
+| 字典 / 伴侣改名同步 | `DictionaryRepository.kt`、`PartnerRepository.kt`（调 `HistoryTruth.sync*`；`observeFilterable` 是筛选选项唯一来源） |
 | 数据库 | `data/db/{Entities,Daos,AppDatabase,Seed,StatsDao}.kt`、`app/schemas/.../8.json` |
 | 备份 / 恢复 | `data/sync/BackupManager.kt`、`BackupModels.kt`、`BackupArchive.kt`、`SnapshotBuilder.kt` |
 | 自动备份 | `data/sync/SyncScheduler.kt`、`SyncWorker.kt`、`MediaFillWorker.kt` |
@@ -58,12 +72,12 @@ $env:JAVA_HOME = "E:\Program Files\Android\Android Studio\jbr"
 .\gradlew.bat assembleDebug --console=plain
 .\gradlew.bat lintDebug --console=plain
 
-# 仪器测试：模拟器为 x86_64，必须带 -PwithX86
+# 仪器测试：模拟器为 x86_64，必须带 -PwithX86；ANDROID_SERIAL 指向模拟器
 $env:ANDROID_SERIAL = "emulator-5554"
 .\gradlew.bat connectedDebugAndroidTest -PwithX86 --console=plain
 ```
 
-- 本次结果：JVM 137/137、仪器 119/119（模拟器）、`assembleDebug`、`lintDebug` 通过。
+- 本次结果：JVM 158/158（20 suites）、仪器 128/128（模拟器）、`assembleDebug`、`lintDebug` 通过。
 - 模拟器如果装过 release 签名包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`：先 `adb -s emulator-5554 uninstall com.mysecret.intimatetracker`；**不要卸载真机 24129PN74C 上的 release 包**（会清数据）。
 - 后续重新引入 schema 迁移时：必须补 `MigrationTest`、导出新 schema，并跑旧基线覆盖安装验证。
 
@@ -72,10 +86,12 @@ $env:ANDROID_SERIAL = "emulator-5554"
 | 类别 | 说明 |
 |---|---|
 | 全新基线 | DB v8 不迁移旧库，旧备份不恢复；旧安装必须清数据 / 重装。发版说明必须提示这一点。 |
+| v8 预发布变更 | `record.is_solo` 已在 v8 未发版时删除并重生成 `8.json`；任何此前生成的 v8 库（含 `is_solo`）不兼容，需清除应用数据或重装。v8 发版后 schema 变化必须走 v9 迁移。 |
 | 写入绕过 | 直接改父行（DAO / SQL）不会同步 label，历史展示保持旧 label；所有写入 / 改名必须走 repository / `HistoryTruth`。新增写入口时补测试。 |
+| 统计口径变化 | 已删 / 已归档伴侣现在计入伴侣人数与排行（无筛选时也计入）；彻底删除不计入；多选只筛选记录，命中记录里关联的仍存在伴侣都计入。改统计 UI / 测试前先读 `ARCHITECTURE.md` §5。 |
 | 备份版本 | 恢复只接受 `user_version == 8`；旧备份 `TooOld`，更新备份 `TooNew`。v8 之后恢复迁移能力前不要放宽。 |
 | 无迁移测试 | 当前没有 `MigrationTest`；未来第一次 v8→v9 改动前先恢复迁移链与测试。 |
-| 模拟器 | 需 `-PwithX86`；release/debug 签名冲突见上。 |
+| 模拟器 | 需 `-PwithX86`；release/debug 签名冲突见上。运行仪器测试前确认 `ANDROID_SERIAL=emulator-5554`。 |
 | 真机 | release 签名包存在时 debug 测试包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`；不要为跑测试卸载真机应用。 |
 | 生物识别 | 成功路径无 instrumentation 覆盖，仍需真机手测。 |
 | 发版 | 尚未升 `versionCode` / `versionName`、未写 `CHANGELOG.md`；本轮为架构改造开发基线。 |
@@ -84,15 +100,15 @@ $env:ANDROID_SERIAL = "emulator-5554"
 
 - [x] DB v8 全新基线：删除迁移链 / 旧 schema / `MigrationTest` / 旧备份迁移恢复；恢复只校验当前版本。
 - [x] 历史真相 module：label 即真相、写入 / 改名同步、读取标记、统计直读 label、幽灵项与详情 adapter。
-- [x] 新增 `HistoryTruthRulesTest`（纯规则）与 `HistoryTruthModuleTest`（Room 集成）；更新现有测试与文档。
-- [x] 全量验证：JVM 137/137、仪器 119/119、`assembleDebug`、`lintDebug`。
-- [ ] 其余架构候选：和谁选择 / 本地时间 / 记录表单 / 备份媒体（按评审顺序逐个设计、实施）。
+- [x] 和谁选择 / 统计报告：`WhoSelection` 统一三页筛选与裁剪；删除 `record.is_solo` 并重生成 v8 schema；`StatsDao` 3 条范围查询 + 纯 `StatsReport`；共享 `WhoFilterSection`；已删 / 已归档计入伴侣人数与排行。
+- [x] 全量验证：JVM 158/158、仪器 128/128、`assembleDebug`、`lintDebug`；文档同步 ADR-0003 / ARCHITECTURE / GLOSSARY / README / DB_MIGRATION / HISTORY。
+- [ ] 其余架构候选：本地时间 / 记录表单 / 备份媒体（03–05 按评审顺序逐个确认口径、设计、实施；不要假设保留旧 UX）。
 - [ ] 发版前：确定新版本号（DB v8 是破坏性基线变更）、更新 `CHANGELOG.md`、在 `docs/HISTORY.md` 记录本轮架构转折、真机清数据后验证。
 - [ ] 生物识别成功路径补一次真机验证。
 
 ## 7. 文档维护
 
-- 历史真相 / label / 统计口径：`ARCHITECTURE.md`、`README.md`、`GLOSSARY.md`、`TASK_STATE.md`。
-- 不可逆决策：`docs/adr/`；新增 / 推翻 ADR 必须显式记录。
+- 历史真相 / label / 和谁选择 / 统计口径：`ARCHITECTURE.md`、`README.md`、`GLOSSARY.md`、`TASK_STATE.md`。
+- 不可逆决策：`docs/adr/`；新增 / 推翻 ADR 必须显式记录（0003 为本次和谁选择 / 统计报告决策）。
 - 数据库基线 / 后续迁移：`docs/DB_MIGRATION.md` + 导出 schema。
 - 每个发布版本：`CHANGELOG.md`；重大版本 / 架构转折：`docs/HISTORY.md`。

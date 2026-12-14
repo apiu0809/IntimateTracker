@@ -18,6 +18,7 @@ import com.mysecret.intimatetracker.data.repo.RecordDraft
 import com.mysecret.intimatetracker.data.repo.RecordRepository
 import com.mysecret.intimatetracker.data.repo.StatsRepository
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
+import com.mysecret.intimatetracker.domain.WhoSelection
 import com.mysecret.intimatetracker.domain.dictionaryNameKey
 import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import com.mysecret.intimatetracker.ui.record.RecordDetail
@@ -38,7 +39,8 @@ import org.junit.runner.RunWith
  * 软删后的统一口径（历史真相，当前基线）：
  * - 统计：已软删字典项仍参与排行并显示原名（无「（已删除）」后缀），分母按「有该关联」计算
  * - 记录列表 / 日历 / 详情：已软删的类型 / 地点 / 姿势 / 玩具照常显示原名，玩具数照常计数
- * - 伴侣：已删仍带「（已删除）」标记；伴侣人数 / 排行排除已删与已归档伴侣
+ * - 伴侣：已删仍带「（已删除）」标记；已删 / 已归档仍计入伴侣人数与排行（无筛选时也计入，
+ *   已归档不加后缀）；彻底删除（物理删行）才不计入
  */
 @RunWith(AndroidJUnit4::class)
 class DeletedItemsConsistencyTest {
@@ -106,7 +108,7 @@ class DeletedItemsConsistencyTest {
         updatedAt = base,
     )
 
-    private fun snapshot() = runBlocking { stats.load(0L, Long.MAX_VALUE, null) }
+    private fun snapshot() = runBlocking { stats.load(0L, Long.MAX_VALUE, WhoSelection()) }
 
     private fun allRows(): List<RecordListRow> = runBlocking {
         records.observeBetween(0L, Long.MAX_VALUE).first()
@@ -141,30 +143,36 @@ class DeletedItemsConsistencyTest {
     }
 
     @Test
-    fun deleted_partner_stays_in_records_but_leaves_stats() = runBlocking {
+    fun deleted_partner_stays_in_records_and_stats_with_marker() = runBlocking {
         assertEquals(3, snapshot().total)
         assertEquals(1, snapshot().partnerCount)
-        assertEquals(1, snapshot().partnerActivities.size)
+        assertEquals(listOf("伴侣一"), snapshot().partnerActivities.map { it.name })
 
         db.partnerDao().softDelete("p1", now)
 
         val after = snapshot()
         assertEquals("记录本身不受影响", 3, after.total)
-        assertEquals("伴侣人数与排行口径一致", 0, after.partnerCount)
-        assertTrue(after.partnerActivities.isEmpty())
+        assertEquals("已删伴侣仍计入伴侣人数", 1, after.partnerCount)
+        assertEquals("伴侣人数与排行口径一致", 1, after.partnerActivities.size)
+        assertEquals("已删伴侣在排行里带「（已删除）」", listOf("伴侣一（已删除）"), after.partnerActivities.map { it.name })
+        assertEquals("排行百分比分母 = total", 1 * 100.0 / 3, after.partnerActivities.single().percent, 0.01)
         assertEquals("记录列表按历史真相展示已删伴侣", listOf("伴侣一（已删除）"), rowOf(recordWithAll).partnerList)
         assertEquals("日历同样保留已删伴侣", listOf("伴侣一（已删除）"), calendarOf(recordWithAll).partnerList)
     }
 
     @Test
-    fun archived_partner_leaves_stats_but_stays_in_records_without_marker() = runBlocking {
+    fun archived_partner_stays_in_stats_without_marker() = runBlocking {
         assertEquals(1, snapshot().partnerCount)
 
         db.partnerDao().setArchived("p1", true, now)
 
         val after = snapshot()
-        assertEquals("伴侣人数排除已归档", 0, after.partnerCount)
-        assertTrue(after.partnerActivities.isEmpty())
+        assertEquals("已归档伴侣仍计入伴侣人数", 1, after.partnerCount)
+        assertEquals(
+            "已归档伴侣在排行里按记录行口径不加标记",
+            listOf("伴侣一"),
+            after.partnerActivities.map { it.name },
+        )
         assertEquals("记录仍显示归档伴侣（未删除，不加标记）", listOf("伴侣一"), rowOf(recordWithAll).partnerList)
         assertEquals(3, after.total)
     }
@@ -179,7 +187,7 @@ class DeletedItemsConsistencyTest {
         assertEquals("已删类型仍参与统计", 1, after.types.size)
         assertEquals("字典历史只显示原名，不再加「（已删除）」", "口交", after.types.single().name)
         assertEquals(1, after.types.single().count)
-        assertEquals("类型分母仍是全部记录", 3, after.filledTypes)
+        assertEquals("类型页填充数 = 有类型关联的记录数（只有 r1 有类型）", 1, after.filledTypes)
         assertEquals(33.3, after.types.single().percent, 0.1)
         assertTrue(after.types.none { it.name.contains("（已删除）") })
         assertEquals("记录行同时展示已删类型原名", listOf("口交"), rowOf(recordWithAll).typeList)
@@ -291,6 +299,7 @@ class DeletedItemsConsistencyTest {
             "字典统计不出现已删除后缀",
             (after.types + after.locations + after.positions + after.toys).none { it.name.contains("（已删除）") },
         )
-        assertEquals("伴侣仍按已删除口径排除", 0, after.partnerCount)
+        assertEquals("已删伴侣仍计入伴侣人数", 1, after.partnerCount)
+        assertEquals("已删伴侣排行名带「（已删除）」", listOf("伴侣一（已删除）"), after.partnerActivities.map { it.name })
     }
 }

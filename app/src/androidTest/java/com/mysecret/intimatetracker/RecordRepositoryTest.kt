@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -106,11 +107,11 @@ class RecordRepositoryTest {
         assertEquals(4, saved?.satisfaction)
         assertEquals(1, saved?.myOrgasmCount)
         assertEquals(2, saved?.partnerOrgasmCount)
-        assertEquals(false, saved?.isSolo)
 
         assertEquals(1, db.recordDao().partnerLinkCount("p1"))
         val rows = repository.observeBetween(base - day, base + day).first()
         assertEquals(1, rows.size)
+        assertFalse("有伴侣关联就不是一个人", rows[0].solo)
         assertEquals(listOf("阴道性交"), rows[0].typeList)
         assertEquals(listOf("卧室"), rows[0].locationList)
         assertEquals(listOf("传教士"), rows[0].positionList)
@@ -130,7 +131,7 @@ class RecordRepositoryTest {
         assertEquals(0, db.recordDao().partnerLinkCount("p1"))
         val rows = repository.observeBetween(base - day, base + day).first()
         assertEquals(listOf("口交"), rows[0].typeList)
-        assertTrue(rows[0].record.isSolo)
+        assertTrue(rows[0].solo)
     }
 
     @Test
@@ -187,10 +188,10 @@ class RecordRepositoryTest {
 
         val saved = repository.find(id)
         assertNotNull(saved)
-        assertTrue("没有有效伴侣时按单人记录", saved!!.isSolo)
         assertEquals(0, db.recordDao().partnerLinkCount("p1"))
 
         val row = repository.observeBetween(base - day, base + day).first().single()
+        assertTrue("没有有效伴侣时按单人记录", row.solo)
         assertEquals("悬空 id 被过滤，只留下仍存在的类型", listOf("阴道性交"), row.typeList)
         assertTrue("地点全被过滤时列表为空", row.locationList.isEmpty())
     }

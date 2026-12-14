@@ -9,6 +9,7 @@ import com.mysecret.intimatetracker.data.db.DictionaryEntity
 import com.mysecret.intimatetracker.data.db.RecordDictionaryRef
 import com.mysecret.intimatetracker.data.db.RecordEntity
 import com.mysecret.intimatetracker.data.repo.StatsRepository
+import com.mysecret.intimatetracker.domain.WhoSelection
 import com.mysecret.intimatetracker.domain.dictionaryNameKey
 import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import kotlinx.coroutines.runBlocking
@@ -72,7 +73,7 @@ class StatsMergeDedupTest {
         db.dictionaryDao().upsert(new)
         db.recordDao().linkDictionary(RecordDictionaryRef("r1", kind.key, new.id, new.name))
 
-        val snapshot = stats.load(0L, Long.MAX_VALUE, null)
+        val snapshot = stats.load(0L, Long.MAX_VALUE, WhoSelection())
         assertEquals(2, snapshot.total)
         assertEquals(2, snapshot.filledTypes)
         val row = snapshot.types.single()
