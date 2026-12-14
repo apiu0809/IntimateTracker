@@ -1,4 +1,4 @@
-# 当前实现规格（DB v8 全新基线 · 历史真相 label 即真相 · 统一和谁选择 · 本地时间统一 · 记录编辑器目录）
+# 当前实现规格（DB v8 全新基线 · 历史真相 label 即真相 · 统一和谁选择 · 本地时间统一 · 记录编辑器目录 · 备份媒体清单）
 
 > 本文件是**当前版本唯一的开发规格**，替代已退役的 `prd.md` / `prd-v1.1.md`。
 > 代码与测试是最终事实来源；本文只记录跨文件才能看出来的结构、口径与不变量。
@@ -16,6 +16,7 @@
 - 一个人：记录没有任何伴侣关联；由关联推导，不再存 `record.is_solo`。
 - 本地时间：记录时间本质是「本地日期 + 时 + 分」；epoch ↔ 本地日期、日 / 月 / 自订范围、统计期间与上一区间、DatePicker UTC 桥接统一由 `LocalTime` module 拥有；时钟经 `Clock` seam 注入（系统时钟 / 测试固定时钟）。见 [ADR-0004](adr/0004-local-time-module.md)。
 - 记录编辑器：14 个字段目录、表单草稿 / 写入形状、`RecordForm` ↔ `RecordDraft` 转换、简化输入可见性（至少保留 2 项）、幽灵项合并与图标推导统一由 `RecordEditor` module 拥有；字段标签与图标只在 UI 映射表定义一次，表单 / 简化输入 / 详情按目录渲染。见 [ADR-0005](adr/0005-record-editor-module.md)。
+- 备份媒体：照片的「在册 / 本机可用 / 已上传 / 缺失 / 待上传 / 被快照引用」统一由媒体清单 module（`domain/MediaManifest.kt` + `data/media/MediaLedger.kt`）定义；上传、对账、补图、清理、导出与快照计数都消费它；手动导出只带在册且本机存在的照片；备份格式与 DB 基线不变。见 [ADR-0006](adr/0006-backup-media-manifest.md)。
 
 ## 2. 技术栈与模块
 
@@ -34,13 +35,14 @@
 com.mysecret.intimatetracker
 ├── data/db        Entity / DAO / AppDatabase / Seed（默认项与建库回调；当前无迁移链）
 ├── data/history   HistoryTruth（label 真相 / 写入同步 / 改名同步 / 读取标记）
+├── data/media     MediaLedger（媒体清单 owner）+ MediaRowSource / MediaFileStore / SnapshotMediaReader seam
 ├── data/repo      Record / Partner / Dictionary / Stats / StatsReport / Settings / Photo / Export
-├── data/sync      BackupManager / SnapshotBuilder / BackupArchive / BackupCrypto /
+├── data/sync      BackupManager（adapter）/ SnapshotBuilder / BackupArchive / BackupCrypto /
 │                  BackupRetention / SettingsBackup / SyncScheduler / SyncWorker
-├── domain         枚举 / 历史真相规则 / 和谁选择（WhoSelection） / 本地时间（LocalTime / StatsPeriod / TimeWindow） / 记录编辑器（RecordEditor / FormField / RecordForm / RecordDraft / 编辑选项与关联） / 字典名称归一化 / 节奏计算 / 图标规则 / 筛选口径 / 中文日历 / 主题偏好
+├── domain         枚举 / 历史真相规则 / 和谁选择（WhoSelection） / 本地时间（LocalTime / StatsPeriod / TimeWindow） / 记录编辑器（RecordEditor / FormField / RecordForm / RecordDraft / 编辑选项与关联） / 媒体清单（MediaManifest / MediaPaths / SweepPlan） / 字典名称归一化 / 节奏计算 / 图标规则 / 筛选口径 / 中文日历 / 主题偏好
 ├── ui             calendar / record（含 RecordFieldUi 字段标签与图标映射） / history / stats / partner / dictionary /
 │                  more / prefs / lock / sync / theme / component（含 WhoFilterSection / RecordTimeFormat） / navigation
-└── di             Hilt 模块（DatabaseModule / SyncModule / TimeModule）
+└── di             Hilt 模块（DatabaseModule（含 SyncModule）/ TimeModule / MediaModule）
 ```
 
 ## 3. 数据模型（Room v8，7 张表）
@@ -185,12 +187,18 @@ com.mysecret.intimatetracker
   IntimateTracker/media/yyyy-MM/<uuid>.jpg   # 照片按文件增量，只增不改
   ```
 
-- 状态包：`manifest.properties` + `tracker.db`（`VACUUM INTO` 一致快照，仅清空 `settings` 表并 `VACUUM`；不再有墓碑表）+ `settings.properties`（白名单）+ `avatars/`。
-- 恢复：校验哈希 → 校验备份包格式与数据库 `user_version == 8`（更旧 → `TooOld`，更新 → `TooNew`）→ 复制为单文件快照 → 本地 pre-restore 快照（保留 3 份）→ `ATTACH` + 单事务整表替换业务表（`DELETE_ORDER / INSERT_ORDER` 覆盖除 `settings` 外的 6 张表；`settings` 由白名单单独恢复）→ 写回白名单设置 → 补齐媒体。旧版本备份不再迁移、不再恢复。
+- 状态包：`manifest.properties` + `tracker.db`（`VACUUM INTO` 一致快照，仅清空 `settings` 表并 `VACUUM`；不再有墓碑表）+ `settings.properties`（白名单）+ `avatars/`。`manifest.properties` 的 `photos` = 校验通过的在册照片行数，`mediaFiles` = 单独存放的媒体数（云端 = 在册数、导出 = 0）。
+- 恢复：校验哈希 → 校验备份包格式与数据库 `user_version == 8`（更旧 → `TooOld`，更新 → `TooNew`）→ 复制为单文件快照 → 本地 pre-restore 快照（保留 3 份）→ `ATTACH` + 单事务整表替换业务表（`DELETE_ORDER / INSERT_ORDER` 覆盖除 `settings` 外的 6 张表；`settings` 由白名单单独恢复）→ 写回白名单设置 → 补齐媒体。旧版本备份不再迁移、不再恢复。`RestoreOutcome.photos` 用校验后的在册数（`liveCount`），`records` 为在册记录数。
 - 加密（可选）：AES-256-GCM，PBKDF2-HMAC-SHA256 120k；口令只存本机 `SecureStore`，不进包。
 - 自动备份：打开 App（15 分钟节流）/ 修改后防抖 2 分钟 / 周期（15 分钟–每天，默认 60 分钟）；可限制仅 Wi-Fi / 仅充电；只在已启用且填了地址时运行。
 - 设置白名单：`theme.*`、`form.field.*`、`rhythm.*`、`sync.auto.*`、`lock.*`、`webdav.url`、`webdav.user` 进包；`webdav.password` 等 `SECRET` 永不进包；其余默认 `DEVICE_ONLY`。
-- 媒体维护：恢复后缺图由 `MediaFillWorker` 后台补齐；云端孤儿照片只能手动清理。
+- 媒体清单（`domain/MediaManifest.kt` + `data/media/MediaLedger.kt` + `di/MediaModule.kt`，见 [ADR-0006](adr/0006-backup-media-manifest.md)）：
+  - `live` = 在册照片（`deleted_at IS NULL`、路径合法、按 inner 去重）；`local` = 在册且本机存在非空；`uploaded` = 本机可用项里已上传索引大小一致；`missing` = 在册但本机缺失 / 空文件；`pendingUpload` = 在册、本机存在、索引缺失或大小不一致。
+  - 上传只传 `pendingUpload`，成功后批量写 `state.media`；`UpToDate` 门要求 `pendingUpload` 为空（正常无变化只做状态目录探测、不 PUT / 不下载；索引丢失 / 大小不一致时会补传）；换服务器 / 账号清空媒体索引。
+  - 恢复后用本机在册可用文件重建索引（`localIndex`）；`fillMissingMedia` 只拉 `missing`，`E_NOT_FOUND` 计 failed 不中断，加密媒体逐文件解密后原子替换；补图结束时**只把本次成功写入的文件** `recordUploaded`，无缺图时不改索引——不能把「本机已有但未上传」的照片误标成已上传（否则下次备份跳过它们，状态包却引用远端不存在的照片）。
+  - 手动导出只打包 `live ∩ local` 的照片 + 头像（`BackupArchive.pack` 的显式 `photoFiles` 参数）；孤儿 / 已删残留 / 非法路径不进包。
+  - 清理仅手动：引用 = 当前在册 ∪ 所有 `current.zip` 与保留历史快照在册；任一快照读不出 / 历史目录读失败 / 无快照 / 加密缺口令 → 中止，不删任何文件；所有快照都可读但确实不引用照片时引用并集为空，远端全部视为孤儿；只删远端 `media/` 中未被引用的合法 inner（拒绝反斜杠 / `%` / `:` `?` `#` / 控制字符等畸形路径）；不删本地媒体。
+  - 备份 / 媒体时间（`lastBackupAt`、日戳、恢复前快照名、保留「今天」、照片月份目录、导出文件名、同步节流）统一注入 `LocalTime`，格式不变；`BackupRetention.toDelete` 的 `today` 由调用方传入。
 
 ## 8. 主题与安全
 
@@ -202,8 +210,8 @@ com.mysecret.intimatetracker
 
 ## 9. 测试与验证
 
-- JVM 单测：`app/src/test/`，覆盖历史真相纯规则（`HistoryTruthRulesTest`）、和谁选择纯规则（`WhoSelectionTest`）、本地时间 module（`LocalTimeTest`：epoch ↔ 本地日期、DST 日/月边界、6 种期间与固定时钟、DatePicker 桥接）、记录编辑器 module（`RecordEditorTest`：字段目录 / 可见性 ≥2 / 表单 ↔ 草稿 / 图标推导 / 幽灵项）、记录时刻 UI 格式化（`RecordTimeFormatTest`）、统计报告（`StatsReportTest`）、节奏算法、图标规则、筛选口径、中文日历、字典名称归一化（`DictionaryNamesTest`）、默认项数量/名称、备份归档/加密/保留、设置白名单、主题取色、WebDAV URL 等。
-- 仪器测试：`app/src/androidTest/`，覆盖 Room 基线（无迁移链、无 `is_solo`）、历史真相写入 / 改名同步 / 标记 / 幽灵项（`HistoryTruthModuleTest`）、字典/记录仓库与编辑器冲突交互（`DictionaryViewModelTest`）、设置可见性规则与并发隐藏（`SettingsRepositoryTest`）、统计黄金用例（多选 / 一个人+伴侣 / 已删 / 已归档 / 同名合并）、清空、备份流程（当前基线恢复 / 旧版本拒绝 / 不补默认项）、筛选、WebDAV 客户端。
+- JVM 单测：`app/src/test/`，覆盖历史真相纯规则（`HistoryTruthRulesTest`）、和谁选择纯规则（`WhoSelectionTest`）、本地时间 module（`LocalTimeTest`：epoch ↔ 本地日期、DST 日/月边界、6 种期间与固定时钟、DatePicker 桥接）、记录编辑器 module（`RecordEditorTest`：字段目录 / 可见性 ≥2 / 表单 ↔ 草稿 / 图标推导 / 幽灵项）、媒体清单 module（`MediaManifestTest`：路径守卫 / 在册 / 本地可用 / 缺失 / 待上传 / 清理候选；`MediaLedgerTest`：清单组装 / 上传索引 / 恢复与补图后重建索引 / 旧快照引用保护 / reader 失败中止）、记录时刻 UI 格式化（`RecordTimeFormatTest`）、统计报告（`StatsReportTest`）、节奏算法、图标规则、筛选口径、中文日历、字典名称归一化（`DictionaryNamesTest`）、默认项数量/名称、备份归档/加密/保留、设置白名单、主题取色、WebDAV URL 等。
+- 仪器测试：`app/src/androidTest/`，覆盖 Room 基线（无迁移链、无 `is_solo`）、历史真相写入 / 改名同步 / 标记 / 幽灵项（`HistoryTruthModuleTest`）、字典/记录仓库与编辑器冲突交互（`DictionaryViewModelTest`）、设置可见性规则与并发隐藏（`SettingsRepositoryTest`）、统计黄金用例（多选 / 一个人+伴侣 / 已删 / 已归档 / 同名合并）、清空、备份流程（当前基线恢复 / 旧版本拒绝 / 不补默认项 / 索引丢失补传 / 清理 fail-closed 与旧快照引用保护 / 部分补图失败 / 加密媒体补图 / 导出只含在册照片 / 固定时钟命名）、照片仓库（固定时钟本地月份目录与软删时间）、筛选、WebDAV 客户端。
 - 每次改动至少运行：
 
   ```powershell

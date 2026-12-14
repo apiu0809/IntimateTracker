@@ -9,6 +9,8 @@ import androidx.exifinterface.media.ExifInterface
 import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.PhotoEntity
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
+import com.mysecret.intimatetracker.domain.LocalTime
+import com.mysecret.intimatetracker.domain.MediaPaths
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +28,7 @@ class PhotoRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val db: AppDatabase,
     private val syncScheduler: SyncTrigger,
+    private val time: LocalTime = LocalTime.system(),
 ) {
 
     fun fileFor(relPath: String): File = File(context.filesDir, relPath)
@@ -39,9 +42,10 @@ class PhotoRepository @Inject constructor(
 
     /** 把系统相册的 Uri 复制压缩到 filesDir/images/yyyy-MM/<uuid>.jpg，并写入 photo 表。 */
     suspend fun import(recordId: String, uris: List<Uri>): List<PhotoEntity> = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
+        val now = time.now()
+        val month = time.localMonth(now)
         val imported = uris.mapNotNull { uri ->
-            runCatching { copyToPrivate(uri) }.getOrNull()?.let { (relPath, width, height, size) ->
+            runCatching { copyToPrivate(uri, month) }.getOrNull()?.let { (relPath, width, height, size) ->
                 val entity = PhotoEntity(
                     id = UUID.randomUUID().toString(),
                     recordId = recordId,
@@ -61,12 +65,12 @@ class PhotoRepository @Inject constructor(
     }
 
     suspend fun delete(photo: PhotoEntity) {
-        db.photoDao().softDelete(photo.id, System.currentTimeMillis())
+        db.photoDao().softDelete(photo.id, time.now())
         runCatching { fileFor(photo.relPath).delete() }
         syncScheduler.onLocalChange()
     }
 
-    private fun copyToPrivate(uri: Uri): PhotoFile {
+    private fun copyToPrivate(uri: Uri, month: YearMonth): PhotoFile {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -84,7 +88,7 @@ class PhotoRepository @Inject constructor(
         val scaled = scaleDown(bitmap)
         val width = scaled.width
         val height = scaled.height
-        val monthDir = File(context.filesDir, "images/${YearMonth.now()}").apply { mkdirs() }
+        val monthDir = File(context.filesDir, "${MediaPaths.IMAGES_DIR}/$month").apply { mkdirs() }
         val file = File(monthDir, "${UUID.randomUUID()}.jpg")
         file.outputStream().use { out -> scaled.compress(Bitmap.CompressFormat.JPEG, 85, out) }
         if (scaled !== bitmap) bitmap.recycle()
@@ -121,7 +125,7 @@ class PhotoRepository @Inject constructor(
         if (square !== bitmap) bitmap.recycle()
         if (scaled !== square) square.recycle()
 
-        val dir = File(context.filesDir, "avatars").apply { mkdirs() }
+        val dir = File(context.filesDir, MediaPaths.AVATARS_DIR).apply { mkdirs() }
         val file = File(dir, "${UUID.randomUUID()}.jpg")
         file.outputStream().use { out -> scaled.compress(Bitmap.CompressFormat.JPEG, 88, out) }
         scaled.recycle()

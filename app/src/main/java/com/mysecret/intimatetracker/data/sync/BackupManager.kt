@@ -6,6 +6,10 @@ import androidx.room.withTransaction
 import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.APP_DB_VERSION
 import com.mysecret.intimatetracker.data.db.SettingEntity
+import com.mysecret.intimatetracker.data.media.MediaLedger
+import com.mysecret.intimatetracker.data.media.SnapshotMediaReader
+import com.mysecret.intimatetracker.domain.LocalTime
+import com.mysecret.intimatetracker.domain.MediaPaths
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -13,9 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,6 +44,9 @@ class BackupManager @Inject constructor(
     private val clientFactory: WebDavClientFactory,
     private val snapshotBuilder: SnapshotBuilder,
     private val secureStore: SecureStore,
+    private val mediaLedger: MediaLedger,
+    private val stateStore: BackupStateStore,
+    private val time: LocalTime,
 ) {
 
     private val mutex = Mutex()
@@ -50,10 +55,7 @@ class BackupManager @Inject constructor(
     val isBusy: Boolean get() = mutex.isLocked
 
     private val workDir: File get() = File(context.cacheDir, "backup").apply { mkdirs() }
-    private val stateFile: File get() = File(context.filesDir, "backup/state.properties")
-    private val stateStore: BackupStateStore get() = BackupStateStore(stateFile)
-    private val imagesDir: File get() = File(context.filesDir, IMAGES_DIR)
-    private val avatarsDir: File get() = File(context.filesDir, AVATARS_DIR)
+    private val avatarsDir: File get() = File(context.filesDir, MediaPaths.AVATARS_DIR)
     private val safetyDir: File get() = File(context.filesDir, "backup/pre-restore").apply { mkdirs() }
 
     suspend fun testConnection(config: WebDavConfig): Result<Unit> = withContext(Dispatchers.IO) {
@@ -94,11 +96,12 @@ class BackupManager @Inject constructor(
                         stateStore.save(state.copy(remoteKey = "", stateHash = "", stateBytes = 0, media = emptyMap()))
                     }
                     val remote = findCurrent(client)
-                    if (state.remoteKey == key &&
+                    val upToDate = state.remoteKey == key &&
                         state.stateHash == fingerprint &&
                         remote != null &&
                         (remote.size <= 0L || remote.size == state.stateBytes)
-                    ) {
+                    // 本地索引丢了 / 大小不一致时仍要补传照片；正常无变化时 pending 为空，只做状态目录探测。
+                    if (upToDate && mediaLedger.pendingUploads().isEmpty()) {
                         rememberResult("ok")
                         return@withLock BackupResult.UpToDate
                     }
@@ -121,7 +124,7 @@ class BackupManager @Inject constructor(
                                 remoteKey = key,
                                 stateHash = fingerprint,
                                 stateBytes = toUpload.length(),
-                                lastBackupAt = System.currentTimeMillis(),
+                                lastBackupAt = time.now(),
                             ),
                         )
                         runCatching { keepDailyHistory(client, toUpload) }
@@ -150,40 +153,36 @@ class BackupManager @Inject constructor(
         client: WebDavClient,
         passphrase: String?,
     ): Int {
-        val photos = db.photoDao().allForSync().filter { it.deletedAt == null }
-        if (photos.isEmpty()) return 0
-        ensureDir(client, MEDIA_DIR)
-        val pending = photos.mapNotNull { photo ->
-            val inner = relativeUnder(photo.relPath, IMAGES_DIR) ?: return@mapNotNull null
-            val local = File(imagesDir, inner)
-            if (!local.isFile || local.length() == 0L) null else inner to local
-        }
+        val pending = mediaLedger.pendingUploads()
         if (pending.isEmpty()) return 0
+        ensureDir(client, MEDIA_DIR)
 
-        val index = stateStore.load().media.toMutableMap()
         var uploaded = 0
-        pending.forEach { (inner, local) ->
-            if (index[inner] == local.length()) return@forEach
-            val parent = inner.substringBeforeLast('/', "")
+        val batch = LinkedHashMap<String, Long>()
+        pending.forEach { item ->
+            val parent = item.inner.substringBeforeLast('/', "")
             if (parent.isNotEmpty()) ensureDir(client, "$MEDIA_DIR/$parent")
             val source = if (passphrase != null) {
                 File(workDir, "media-${UUID.randomUUID()}.enc").also {
-                    BackupCrypto.encrypt(local, it, passphrase)
+                    BackupCrypto.encrypt(item.file, it, passphrase)
                 }
             } else {
-                local
+                item.file
             }
             try {
-                client.put("$MEDIA_DIR/$inner", source)
+                client.put("$MEDIA_DIR/${item.inner}", source)
             } finally {
-                if (source !== local) source.delete()
+                if (source !== item.file) source.delete()
             }
-            index[inner] = local.length()
+            batch[item.inner] = item.size
             uploaded++
             // 每 10 张落一次索引：中断后不用从头再传，也不至于每张都重写整份索引。
-            if (uploaded % 10 == 0) stateStore.save(stateStore.load().copy(media = index))
+            if (uploaded % 10 == 0) {
+                mediaLedger.recordUploaded(batch)
+                batch.clear()
+            }
         }
-        stateStore.save(stateStore.load().copy(media = index))
+        mediaLedger.recordUploaded(batch)
         return uploaded
     }
 
@@ -214,7 +213,7 @@ class BackupManager @Inject constructor(
         val entries = runCatching { client.propfind(HISTORY_DIR) }.getOrDefault(emptyList())
         val snapshots = entries.filter { !it.isDirectory && it.path.endsWith(".zip") }
             .mapNotNull { BackupRetention.parse(it.path) }
-        BackupRetention.toDelete(snapshots).forEach { name ->
+        BackupRetention.toDelete(snapshots, time.today()).forEach { name ->
             runCatching { client.delete("$HISTORY_DIR/$name") }
         }
     }
@@ -335,7 +334,7 @@ class BackupManager @Inject constructor(
             val dbVersion = restoredDbVersion(workName) ?: return RestoreOutcome.InvalidArchive
             if (dbVersion < APP_DB_VERSION) return RestoreOutcome.TooOld(dbVersion)
             if (dbVersion > APP_DB_VERSION) return RestoreOutcome.TooNew(dbVersion)
-            val counts = copyRestoredDb(workName, cleanDb) ?: return RestoreOutcome.InvalidArchive
+            val records = copyRestoredDb(workName, cleanDb) ?: return RestoreOutcome.InvalidArchive
 
             // 恢复前先留一份本地快照：替换不可逆，至少给用户一个回退点。
             val safety = createSafetySnapshot()
@@ -351,11 +350,12 @@ class BackupManager @Inject constructor(
             }
             runCatching { reconcileMedia(plain) }
             resetStateAfterRestore(fromRemote)
-            val missing = missingMediaCountInternal()
+            val missing = mediaLedger.missingCount()
+            val photos = mediaLedger.liveCount()
             rememberResult("restored")
             return RestoreOutcome.Replaced(
-                records = counts.records,
-                photos = counts.photos,
+                records = records,
+                photos = photos,
                 missingMedia = missing,
                 safetySnapshot = safety,
             )
@@ -371,8 +371,6 @@ class BackupManager @Inject constructor(
         }
     }
 
-    private data class RestoreCounts(val records: Int, val photos: Int)
-
     /** 恢复只接受当前基线：旧库没有迁移链，版本不匹配直接拒绝。 */
     private fun restoredDbVersion(workName: String): Int? {
         val dbFile = context.getDatabasePath(workName)
@@ -386,17 +384,14 @@ class BackupManager @Inject constructor(
         }.getOrNull()
     }
 
-    /** 把已校验的恢复库复制成单文件快照，供 ATTACH 整表替换使用。 */
-    private fun copyRestoredDb(workName: String, cleanDb: File): RestoreCounts? {
+    /** 把已校验的恢复库复制成单文件快照，供 ATTACH 整表替换使用；返回在册记录数。 */
+    private fun copyRestoredDb(workName: String, cleanDb: File): Int? {
         val dbFile = context.getDatabasePath(workName)
         return runCatching {
             dbFile.copyTo(cleanDb, overwrite = true)
             val sqlite = SQLiteDatabase.openDatabase(cleanDb.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
             try {
-                RestoreCounts(
-                    records = count(sqlite, "record"),
-                    photos = count(sqlite, "photo"),
-                )
+                count(sqlite, "record")
             } finally {
                 sqlite.close()
             }
@@ -462,18 +457,12 @@ class BackupManager @Inject constructor(
      */
     private suspend fun reconcileMedia(archive: File): Int {
         val targets = LinkedHashMap<String, File>()
-        db.photoDao().allForSync()
-            .filter { it.deletedAt == null }
-            .forEach { photo ->
-                val inner = relativeUnder(photo.relPath, IMAGES_DIR) ?: return@forEach
-                val live = File(imagesDir, inner)
-                if (!live.isFile || live.length() == 0L) {
-                    targets[BackupArchive.PHOTOS_PREFIX + inner] = live
-                }
-            }
+        mediaLedger.missingTargets().forEach { target ->
+            targets[BackupArchive.PHOTOS_PREFIX + target.inner] = target.file
+        }
         db.partnerDao().allForSync().forEach { partner ->
             val path = partner.avatarPath ?: return@forEach
-            val inner = relativeUnder(path, AVATARS_DIR) ?: return@forEach
+            val inner = MediaPaths.avatarInner(path) ?: return@forEach
             val live = File(avatarsDir, inner)
             if (!live.isFile || live.length() == 0L) {
                 targets[BackupArchive.AVATARS_PREFIX + inner] = live
@@ -483,7 +472,7 @@ class BackupManager @Inject constructor(
     }
 
     private suspend fun resetStateAfterRestore(fromRemote: Boolean) {
-        val localMedia = localMediaIndex()
+        val localMedia = mediaLedger.localIndex()
         val state = stateStore.load()
         // 本地文件恢复不知道远端有没有这些照片：清掉服务器标识，下次备份全量补传媒体。
         // 云端恢复则可以复用同服务器的媒体索引，避免重复上传。
@@ -495,7 +484,7 @@ class BackupManager @Inject constructor(
                 media = localMedia,
             ),
         )
-        val missing = missingMediaCountInternal()
+        val missing = mediaLedger.missingCount()
         updateMediaStatus(missing, missing)
     }
 
@@ -533,25 +522,6 @@ class BackupManager @Inject constructor(
         }
     }
 
-    private suspend fun missingMediaCountInternal(): Int =
-        db.photoDao().allForSync().count { photo ->
-            if (photo.deletedAt != null) return@count false
-            val inner = relativeUnder(photo.relPath, IMAGES_DIR) ?: return@count false
-            val file = File(imagesDir, inner)
-            !file.isFile || file.length() == 0L
-        }
-
-    /** 本机现有照片的索引：相对 images 的路径 → 字节数。 */
-    private suspend fun localMediaIndex(): Map<String, Long> =
-        db.photoDao().allForSync()
-            .filter { it.deletedAt == null }
-            .mapNotNull { photo ->
-                val inner = relativeUnder(photo.relPath, IMAGES_DIR) ?: return@mapNotNull null
-                val file = File(imagesDir, inner)
-                if (file.isFile && file.length() > 0) inner to file.length() else null
-            }
-            .toMap()
-
     // ---------------------------------------------------------------------
     // 补图 / 清理
     // ---------------------------------------------------------------------
@@ -566,16 +536,9 @@ class BackupManager @Inject constructor(
         mutex.withLock {
             val client = clientFactory.create(config)
             val passphrase = storedPassphrase()
-            val missing = db.photoDao().allForSync()
-                .filter { it.deletedAt == null }
-                .mapNotNull { photo ->
-                    val inner = relativeUnder(photo.relPath, IMAGES_DIR) ?: return@mapNotNull null
-                    val file = File(imagesDir, inner)
-                    if (file.isFile && file.length() > 0) null else inner
-                }
+            val missing = mediaLedger.missingTargets()
             if (missing.isEmpty()) {
                 updateMediaStatus(0, 0)
-                stateStore.save(stateStore.load().copy(media = localMediaIndex()))
                 return@withLock MediaFillOutcome(filled = 0, missing = 0, failed = 0)
             }
 
@@ -583,12 +546,13 @@ class BackupManager @Inject constructor(
             db.settingsDao().put(SettingEntity(KEY_MEDIA_FILLING, "true"))
             var filled = 0
             var failed = 0
+            val restored = LinkedHashMap<String, Long>()
             try {
-                for ((index, inner) in missing.withIndex()) {
-                    val target = File(imagesDir, inner)
+                for ((index, item) in missing.withIndex()) {
+                    val target = item.file
                     val temp = File(workDir, "media-${UUID.randomUUID()}.download")
                     try {
-                        client.get("$MEDIA_DIR/$inner", temp)
+                        client.get("$MEDIA_DIR/${item.inner}", temp)
                         target.parentFile?.mkdirs()
                         if (BackupCrypto.isEncrypted(temp)) {
                             val pass = passphrase
@@ -604,6 +568,7 @@ class BackupManager @Inject constructor(
                             atomicReplace(temp, target)
                         }
                         filled++
+                        restored[item.inner] = target.length()
                     } catch (e: SyncException) {
                         if (e.code == "E_NOT_FOUND") {
                             failed++
@@ -621,8 +586,9 @@ class BackupManager @Inject constructor(
             } finally {
                 db.settingsDao().put(SettingEntity(KEY_MEDIA_FILLING, "false"))
             }
-            // 补回来的照片纳入媒体索引，否则下次备份会把它们当新文件再传一遍。
-            stateStore.save(stateStore.load().copy(media = localMediaIndex()))
+            // 只把本次真正补回的文件纳入索引；不要把其它「本机已有但没传过」的照片一并标成已上传，
+            // 否则下次备份会误跳过它们，状态包却引用了远端不存在的照片。
+            mediaLedger.recordUploaded(restored)
             MediaFillOutcome(filled = filled, missing = missing.size - filled, failed = failed)
         }
     }
@@ -649,48 +615,53 @@ class BackupManager @Inject constructor(
                     throw SyncException("E_NOT_FOUND", "云端还没有备份，无法判断哪些照片可以清理")
                 }
 
-                val referenced = activePhotoInnerPaths().toMutableSet()
-                for (path in snapshots) {
-                    val download = File(workDir, "sweep-${UUID.randomUUID()}.bin")
-                    val plain = File(workDir, "sweep-${UUID.randomUUID()}.zip")
-                    val dbFile = context.getDatabasePath("sweep-${UUID.randomUUID()}.db")
-                    try {
-                        client.get(path, download)
-                        val source = if (BackupCrypto.isEncrypted(download)) {
-                            val pass = passphrase
-                                ?: throw SyncException("E_PASS", "备份已加密，请先填写备份密码")
-                            BackupCrypto.decrypt(download, plain, pass)
-                            plain
-                        } else {
-                            download
-                        }
-                        BackupArchive.inspect(source, dbFile)
-                            ?: throw SyncException("E_VERIFY", "快照校验失败，已取消清理")
-                        referenced += photoInnerPathsFromDb(dbFile)
-                    } finally {
-                        download.delete()
-                        plain.delete()
-                        dbFile.delete()
-                        File(dbFile.parentFile, dbFile.name + "-wal").delete()
-                        File(dbFile.parentFile, dbFile.name + "-shm").delete()
-                    }
+                val readers = snapshots.map { path ->
+                    SnapshotMediaReader { readSnapshotPhotoInnerPaths(client, path, passphrase) }
                 }
-
+                // 先读完全部快照引用再算删除计划；任一快照读不出都会抛异常并中止。
+                val plan = mediaLedger.sweepPlan(listRemoteMedia(client), readers)
                 var deleted = 0
-                listRemoteMedia(client).forEach { inner ->
-                    if (inner !in referenced) {
-                        runCatching { client.delete("$MEDIA_DIR/$inner") }.onSuccess { deleted++ }
-                    }
+                plan.deletions.forEach { inner ->
+                    runCatching { client.delete("$MEDIA_DIR/$inner") }.onSuccess { deleted++ }
                 }
-                RemoteMediaSweepOutcome(deleted = deleted, referenced = referenced.size, snapshots = snapshots.size)
+                RemoteMediaSweepOutcome(
+                    deleted = deleted,
+                    referenced = plan.referenced.size,
+                    snapshots = plan.snapshots,
+                )
             }
         }
 
-    private suspend fun activePhotoInnerPaths(): Set<String> =
-        db.photoDao().allForSync()
-            .filter { it.deletedAt == null }
-            .mapNotNull { relativeUnder(it.relPath, IMAGES_DIR) }
-            .toSet()
+    /** 下载 / 解密 / 校验一份快照并读出它在册照片的 inner；任何一步失败都抛 SyncException。 */
+    private suspend fun readSnapshotPhotoInnerPaths(
+        client: WebDavClient,
+        path: String,
+        passphrase: String?,
+    ): Set<String> {
+        val download = File(workDir, "sweep-${UUID.randomUUID()}.bin")
+        val plain = File(workDir, "sweep-${UUID.randomUUID()}.zip")
+        val dbFile = context.getDatabasePath("sweep-${UUID.randomUUID()}.db")
+        try {
+            client.get(path, download)
+            val source = if (BackupCrypto.isEncrypted(download)) {
+                val pass = passphrase
+                    ?: throw SyncException("E_PASS", "备份已加密，请先填写备份密码")
+                BackupCrypto.decrypt(download, plain, pass)
+                plain
+            } else {
+                download
+            }
+            BackupArchive.inspect(source, dbFile)
+                ?: throw SyncException("E_VERIFY", "快照校验失败，已取消清理")
+            return photoInnerPathsFromDb(dbFile)
+        } finally {
+            download.delete()
+            plain.delete()
+            dbFile.delete()
+            File(dbFile.parentFile, dbFile.name + "-wal").delete()
+            File(dbFile.parentFile, dbFile.name + "-shm").delete()
+        }
+    }
 
     private fun photoInnerPathsFromDb(file: File): Set<String> = runCatching {
         val sqlite = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
@@ -698,7 +669,7 @@ class BackupManager @Inject constructor(
             sqlite.rawQuery("SELECT rel_path FROM photo WHERE deleted_at IS NULL", null).use { cursor ->
                 buildSet {
                     while (cursor.moveToNext()) {
-                        relativeUnder(cursor.getString(0), IMAGES_DIR)?.let(::add)
+                        MediaPaths.photoInner(cursor.getString(0))?.let(::add)
                     }
                 }
             }
@@ -748,14 +719,14 @@ class BackupManager @Inject constructor(
     private suspend fun rememberResult(result: String) {
         db.settingsDao().put(SettingEntity(KEY_LAST_RESULT, result))
         if (result == "ok" || result == "restored") {
-            db.settingsDao().put(SettingEntity(KEY_LAST_SYNC, System.currentTimeMillis().toString()))
+            db.settingsDao().put(SettingEntity(KEY_LAST_SYNC, time.now().toString()))
         }
     }
 
     private suspend fun updateMediaStatus(missing: Int, total: Int? = null) {
         db.settingsDao().put(SettingEntity(KEY_MEDIA_MISSING, missing.toString()))
         if (total != null) db.settingsDao().put(SettingEntity(KEY_MEDIA_TOTAL, total.toString()))
-        db.settingsDao().put(SettingEntity(KEY_MEDIA_AT, System.currentTimeMillis().toString()))
+        db.settingsDao().put(SettingEntity(KEY_MEDIA_AT, time.now().toString()))
     }
 
     private suspend fun ensureDir(client: WebDavClient, path: String) {
@@ -806,23 +777,9 @@ class BackupManager @Inject constructor(
 
     private fun dayOf(name: String): String? = Regex("""(\d{8})""").find(name)?.groupValues?.get(1)
 
-    private fun dayStamp(): String =
-        SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+    private fun dayStamp(): String = time.today().format(DateTimeFormatter.BASIC_ISO_DATE)
 
-    private fun fileStamp(): String =
-        SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-
-    /**
-     * 把数据库里的媒体相对路径落到对应子目录的相对路径。
-     * 备份包里的数据库不可信，别让它把文件写到 filesDir 外面去。
-     */
-    private fun relativeUnder(relPath: String, dirName: String): String? {
-        if (!relPath.startsWith("$dirName/")) return null
-        val inner = relPath.removePrefix("$dirName/")
-        if (inner.isEmpty() || inner.startsWith("/")) return null
-        if (inner.split('/').any { it.isEmpty() || it == ".." || it == "." }) return null
-        return inner
-    }
+    private fun fileStamp(): String = time.localDateTime(time.now()).format(FILE_STAMP)
 
     companion object {
         const val TAG = "BackupManager"
@@ -833,8 +790,6 @@ class BackupManager @Inject constructor(
         const val MEDIA_DIR = "$REMOTE_ROOT/media"
 
         const val CURRENT_NAME = "current.zip"
-        const val IMAGES_DIR = "images"
-        const val AVATARS_DIR = "avatars"
 
         const val KEY_LAST_SYNC = "sync.last_at"
         const val KEY_LAST_RESULT = "sync.last_result"
@@ -846,6 +801,8 @@ class BackupManager @Inject constructor(
         const val KEY_MEDIA_AT = "backup.media.at"
 
         const val SAFETY_KEEP = 3
+
+        private val FILE_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
 
         val DELETE_ORDER = listOf(
             "record_partner_cross_ref",

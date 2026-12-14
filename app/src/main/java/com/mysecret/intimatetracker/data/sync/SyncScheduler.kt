@@ -11,6 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.mysecret.intimatetracker.data.db.SettingEntity
 import com.mysecret.intimatetracker.data.db.SettingsDao
+import com.mysecret.intimatetracker.domain.LocalTime
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,7 @@ class SyncScheduler @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settings: SettingsDao,
     private val backupManager: BackupManager,
+    private val time: LocalTime,
 ) : SyncTrigger {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -92,9 +94,10 @@ class SyncScheduler @Inject constructor(
 
     private suspend fun maybeSyncOnOpenNow() {
         if (!enabled() || backupManager.isBusy) return
+        val now = time.now()
         val lastAttempt = settings.get(BackupManager.KEY_LAST_ATTEMPT)?.toLongOrNull() ?: 0L
-        if (System.currentTimeMillis() - lastAttempt < OPEN_THROTTLE_MS) return
-        settings.put(SettingEntity(BackupManager.KEY_LAST_ATTEMPT, System.currentTimeMillis().toString()))
+        if (now - lastAttempt < OPEN_THROTTLE_MS) return
+        settings.put(SettingEntity(BackupManager.KEY_LAST_ATTEMPT, now.toString()))
         val (wifi, charging) = constraintsFromSettings()
         enqueueNow(NOW_WORK, 0L, wifi, charging)
     }

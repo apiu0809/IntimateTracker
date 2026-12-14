@@ -16,7 +16,9 @@ data class SnapshotManifest(
     val appVersion: String,
     val createdAt: Long,
     val records: Int,
+    /** 在册照片行数（路径合法、去重；与本地文件是否齐全无关）。 */
     val photos: Int,
+    /** 单独存放的媒体文件数：云端状态包 = 在册照片数；手动导出包 = 0（照片在包内 `photos/`）。 */
     val mediaFiles: Int,
     val dbBytes: Long,
     val dbSha256: String,
@@ -65,7 +67,7 @@ data class SnapshotManifest(
 
 /** 一次备份的结果。 */
 sealed interface BackupResult {
-    /** 本地内容与上次上传的一致，没有产生任何网络请求。 */
+    /** 本地内容与上次上传的一致、且没有待上传照片；不产生上传 / 下载请求（只做状态目录探测）。 */
     data object UpToDate : BackupResult
 
     data class Success(

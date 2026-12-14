@@ -6,6 +6,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.mysecret.intimatetracker.data.db.SettingEntity
 import com.mysecret.intimatetracker.data.db.SettingsDao
+import com.mysecret.intimatetracker.domain.LocalTime
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 
@@ -20,6 +21,7 @@ class SyncWorker @AssistedInject constructor(
     private val settings: SettingsDao,
     private val secureStore: SecureStore,
     private val backupManager: BackupManager,
+    private val time: LocalTime,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -27,7 +29,7 @@ class SyncWorker @AssistedInject constructor(
         val user = settings.get(WebDavKeys.USER).orEmpty()
         val password = secureStore.getPassword()
         if (url.isBlank()) return Result.success()
-        settings.put(SettingEntity(BackupManager.KEY_LAST_ATTEMPT, System.currentTimeMillis().toString()))
+        settings.put(SettingEntity(BackupManager.KEY_LAST_ATTEMPT, time.now().toString()))
 
         runCatching { setForeground(SyncNotifications.foregroundInfo(applicationContext)) }
 

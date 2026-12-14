@@ -51,7 +51,7 @@ class BackupArchiveTest {
             settings = settings,
             target = zip,
             avatarsDir = avatars,
-            photosDir = File(root, "images"),
+            photoFiles = mapOf("2026-10/a.jpg" to File(images, "a.jpg")),
         )
         assertTrue(zip.length() > 0)
 
@@ -125,7 +125,10 @@ class BackupArchiveTest {
             manifest = manifest(db),
             settings = emptyMap(),
             target = zip,
-            photosDir = images,
+            photoFiles = mapOf(
+                "a.jpg" to File(images, "a.jpg"),
+                "b.jpg" to File(images, "b.jpg"),
+            ),
         )
 
         val out = File(root, "out").apply { mkdirs() }
@@ -139,6 +142,51 @@ class BackupArchiveTest {
         val missing = File(out, "missing.jpg")
         assertEquals(0, BackupArchive.extract(zip, mapOf("photos/missing.jpg" to missing)))
         assertFalse(missing.exists())
+
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun `pack writes only explicitly provided photo files`() {
+        val root = Files.createTempDirectory("backup-pack-photos").toFile()
+        val db = File(root, "tracker.db").apply { writeText("sqlite-bytes") }
+        val images = File(root, "images/2026-11").apply { mkdirs() }
+        File(images, "live.jpg").writeText("live-photo")
+        File(images, "orphan.jpg").writeText("orphan-photo")
+        val zip = File(root, "backup.zip")
+
+        BackupArchive.pack(
+            dbFile = db,
+            manifest = manifest(db),
+            settings = emptyMap(),
+            target = zip,
+            photoFiles = mapOf(
+                "2026-11/live.jpg" to File(images, "live.jpg"),
+                "2026-11/missing.jpg" to File(images, "missing.jpg"),
+            ),
+        )
+
+        val inspection = BackupArchive.inspect(zip)
+        assertNotNull(inspection)
+        assertEquals("只打包给出的、真实存在的照片", 1, inspection!!.photoEntries)
+
+        val out = File(root, "out")
+        assertEquals(
+            "孤儿 / 未给出的照片不会被写进包",
+            0,
+            BackupArchive.extract(
+                zip,
+                mapOf(
+                    "photos/2026-11/orphan.jpg" to File(out, "orphan.jpg"),
+                    "photos/2026-11/missing.jpg" to File(out, "missing.jpg"),
+                ),
+            ),
+        )
+        assertEquals(
+            1,
+            BackupArchive.extract(zip, mapOf("photos/2026-11/live.jpg" to File(out, "live.jpg"))),
+        )
+        assertEquals("live-photo", File(out, "live.jpg").readText())
 
         root.deleteRecursively()
     }

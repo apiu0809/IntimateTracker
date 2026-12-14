@@ -3,7 +3,13 @@ package com.mysecret.intimatetracker.data.sync
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.os.Build
+import androidx.annotation.VisibleForTesting
 import com.mysecret.intimatetracker.data.db.AppDatabase
+import com.mysecret.intimatetracker.data.media.FilesDirMediaFileStore
+import com.mysecret.intimatetracker.data.media.MediaLedger
+import com.mysecret.intimatetracker.data.media.RoomMediaRowSource
+import com.mysecret.intimatetracker.domain.LocalTime
+import com.mysecret.intimatetracker.domain.MediaPaths
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -26,7 +32,22 @@ import javax.inject.Singleton
 class SnapshotBuilder @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val db: AppDatabase,
+    private val mediaLedger: MediaLedger,
+    private val time: LocalTime,
 ) {
+
+    /** 测试 / 旧调用方的便捷构造：自己组装媒体清单（真实文件 + `filesDir/backup/state.properties`）。 */
+    @VisibleForTesting
+    constructor(context: Context, db: AppDatabase) : this(
+        context = context,
+        db = db,
+        mediaLedger = MediaLedger(
+            rows = RoomMediaRowSource(db),
+            files = FilesDirMediaFileStore(context.filesDir),
+            stateStore = BackupStateStore(File(context.filesDir, "backup/state.properties")),
+        ),
+        time = LocalTime.system(),
+    )
 
     data class Built(
         val zip: File,
@@ -43,11 +64,13 @@ class SnapshotBuilder @Inject constructor(
                 snapshotDb(snapshot)
                 cleanSnapshot(snapshot)
                 val settings = collectUserSettings()
-                val photos = db.photoDao().allForSync().count { it.deletedAt == null }
+                val photos = mediaLedger.liveCount()
+                // 手动导出只打包在册且本机存在的照片；孤儿 / 已删残留不进包。
+                val photoFiles = if (includePhotos) mediaLedger.liveLocalFiles().toMap() else emptyMap()
                 val manifest = SnapshotManifest(
                     schemaVersion = BACKUP_SCHEMA_VERSION,
                     appVersion = appVersion(),
-                    createdAt = System.currentTimeMillis(),
+                    createdAt = time.now(),
                     records = db.recordDao().countActive(),
                     photos = photos,
                     mediaFiles = if (includePhotos) 0 else photos,
@@ -60,8 +83,8 @@ class SnapshotBuilder @Inject constructor(
                     manifest = manifest,
                     settings = settings,
                     target = zip,
-                    avatarsDir = File(context.filesDir, "avatars"),
-                    photosDir = if (includePhotos) File(context.filesDir, "images") else null,
+                    avatarsDir = File(context.filesDir, MediaPaths.AVATARS_DIR),
+                    photoFiles = photoFiles,
                 )
                 Built(zip, manifest, settings)
             } catch (e: Exception) {

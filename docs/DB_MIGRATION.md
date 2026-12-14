@@ -12,6 +12,7 @@
 - 关联表只对 `record` 挂级联外键；删除 / 彻底删除伴侣与字典项不级联删除关联与 label。
 - `record` 不存 `is_solo`：一个人 = 没有任何 partner 关联，由关联推导。v8 尚未发版，候选 02 直接在 v8 基线内删列并重新生成 `8.json`（未新增 v9）；此前生成的含 `is_solo` 的 v8 库不兼容，需清除应用数据或重装。
 - 默认项只由首次建库的 `DefaultDictionaryCallback` 写入（10 类型 / 16 地点 / 12 姿势 / 0 玩具）；升级、重启、恢复备份都不 seed。
+- 候选 05（备份媒体清单 / 时间口径）不改 schema：DB 仍 v8，无迁移；备份包格式仍 `BACKUP_SCHEMA_VERSION = 3`，恢复仍只接受 DB v8。见 [ADR-0006](adr/0006-backup-media-manifest.md)。
 
 ## 2. 备份恢复的版本规则
 
@@ -45,4 +46,4 @@ $env:JAVA_HOME = "E:\Program Files\Android\Android Studio\jbr"
 .\gradlew.bat connectedDebugAndroidTest --console=plain   # 需设备/模拟器
 ```
 
-- 当前无迁移用例；`DatabaseTest` 校验 v8 表结构（含 `record` 无 `is_solo`）、默认项与清空行为；`BackupFlowTest` 校验当前基线备份 / 恢复与旧版本拒绝；`HistoryTruthModuleTest` 校验 label 真相与改名同步；`WhoSelectionTest` / `StatsReportTest` 覆盖和谁选择与统计报告。
+- 当前无迁移用例；`DatabaseTest` 校验 v8 表结构（含 `record` 无 `is_solo`）、默认项与清空行为；`BackupFlowTest` 校验当前基线备份 / 恢复与旧版本拒绝、媒体清单 / 清理 / 导出 / 固定时钟；`HistoryTruthModuleTest` 校验 label 真相与改名同步；`WhoSelectionTest` / `StatsReportTest` 覆盖和谁选择与统计报告；`MediaManifestTest` / `MediaLedgerTest` 覆盖媒体清单与清理计划。

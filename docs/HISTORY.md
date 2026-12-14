@@ -34,11 +34,12 @@
 - **统一「和谁」选择与统计报告**：日历 / 历史 / 统计共用 `WhoSelection`（一个人 + 可筛选伴侣；5 色槽位、最多 5 项；无选择 = 全部；多选 OR），共享 `WhoFilterSection`；统计从 15 条重复 scope 的聚合 SQL 改为 3 条范围加载 + 纯 `StatsReport`；删除 `record.is_solo`（v8 未发版，直接改基线并重生成 `8.json`），一个人统一由伴侣关联推导；已删 / 已归档伴侣计入统计伴侣人数与排行（彻底删除不计入）。见 [ADR-0003](adr/0003-unified-who-selection.md)。
 - **本地时间 module 与时钟 seam**：`RecordClock` 深化为 `LocalTime` module，统一 epoch ↔ 本地日期、日/月/自订范围（日终按次日 00:00 - 1ms，跨 DST 正确）、6 种统计期间与上一区间（自订上一区间取紧邻其前、相同本地日数）、DatePicker UTC 桥接；系统时钟经 `Clock` seam 注入，测试用固定时钟；`StatisticsViewModel` 不再私藏时间窗，各展示面只做 adapter，格式化留在 UI。见 [ADR-0004](adr/0004-local-time-module.md)。
 - **记录编辑器 module**：14 字段目录、表单草稿 / 写入形状、可见性 ≥2、幽灵项合并、图标推导与 `RecordForm` ↔ `RecordDraft` 双向转换收拢为 `RecordEditor` module；字段标签与卡片图标只在 `RecordFieldUi` 定义一次（简化输入里的「记录图示」统一为「记录图标」），表单 / 简化输入 / 详情按目录渲染；`RecordDraft` 从 `data/repo` 移入 `domain`。见 [ADR-0005](adr/0005-record-editor-module.md)。
-- 影响：`HistoryTruth` / `RecordEditor` module 落地；两张关联表 `label` 收紧 `NOT NULL`；统计不再读取字典表 / 历史名称查询；表单不再手写字段清单与标签；旧兼容代码与测试移除。
+- **备份媒体清单 module 与备份 / 媒体时间口径**：照片的在册 / 本地可用 / 已上传 / 缺失 / 待上传 / 被快照引用收拢为 `MediaManifest` + `MediaLedger` module；上传、对账、补图、清理、导出与快照计数都消费它；手动导出只带在册且本地存在的照片 + 头像（不再整目录打包）；清理保持手动 + 全部快照引用 + fail-closed；备份格式（format 3 / DB v8 / 远端布局）不变；备份 / 媒体命名、保留「今天」、照片月份目录与时间戳接入 `LocalTime`（格式不变）；头像不纳入清单。见 [ADR-0006](adr/0006-backup-media-manifest.md)。
+- 影响：`HistoryTruth` / `RecordEditor` / `MediaManifest` module 落地；两张关联表 `label` 收紧 `NOT NULL`；统计不再读取字典表 / 历史名称查询；表单不再手写字段清单与标签；备份 / 媒体不再各自推导 live-media 规则；旧兼容代码与测试移除。
 
 ## 三条不可逆的主线
 
-1. **本地优先、单设备**：v1.0 起不做账号/云服务；v1.11 进一步把备份从「多设备同步」收缩为「单向备份 + 整包替换恢复」。
+1. **本地优先、单设备**：v1.0 起不做账号/云服务；v1.11 进一步把备份从「多设备同步」收缩为「单向备份 + 整包替换恢复」；v8 架构改造把媒体在册 / 缺失 / 待上传 / 引用规则收拢为 `MediaManifest` + `MediaLedger`，清理 fail-closed、导出只含在册照片，备份格式与远端布局保持不变。
    因此代码里不再有 LWW/ETag/双向合并；v1.15（DB v6）已把旧 `sync_meta` 表直接删除。
 2. **历史真相**：v1.7（DB v4）起，删除词条不删除发生过的事实，彻底删除父行也不 CASCADE。
    v1.16（DB v7）起，字典项在列表/详情/统计里只显示原名，不再标「（已删除）」；彻底删除后

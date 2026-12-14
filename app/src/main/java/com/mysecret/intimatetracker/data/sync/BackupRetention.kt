@@ -29,9 +29,10 @@ object BackupRetention {
     }
 
     /**
+     * @param today 由调用方从本地时钟传入（不在内部读系统时钟），用于确定保留窗口
      * @return 需要删除的快照文件名
      */
-    fun toDelete(snapshots: List<Snapshot>, today: LocalDate = LocalDate.now()): List<String> {
+    fun toDelete(snapshots: List<Snapshot>, today: LocalDate): List<String> {
         if (snapshots.isEmpty()) return emptyList()
         val sorted = snapshots.sortedWith(compareByDescending<Snapshot> { it.date }.thenByDescending { it.name })
         val keep = sorted.take(DAILY_KEEP).mapTo(mutableSetOf()) { it.name }

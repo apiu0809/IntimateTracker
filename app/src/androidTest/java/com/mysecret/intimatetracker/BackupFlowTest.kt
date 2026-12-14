@@ -16,18 +16,24 @@ import com.mysecret.intimatetracker.data.db.RecordDictionaryRef
 import com.mysecret.intimatetracker.data.db.RecordEntity
 import com.mysecret.intimatetracker.data.db.RecordPartnerCrossRef
 import com.mysecret.intimatetracker.data.db.SettingEntity
+import com.mysecret.intimatetracker.data.media.FilesDirMediaFileStore
+import com.mysecret.intimatetracker.data.media.MediaLedger
+import com.mysecret.intimatetracker.data.media.RoomMediaRowSource
 import com.mysecret.intimatetracker.data.sync.BACKUP_SCHEMA_VERSION
 import com.mysecret.intimatetracker.data.sync.BackupArchive
 import com.mysecret.intimatetracker.data.sync.BackupCrypto
 import com.mysecret.intimatetracker.data.sync.BackupManager
 import com.mysecret.intimatetracker.data.sync.BackupResult
+import com.mysecret.intimatetracker.data.sync.BackupStateStore
 import com.mysecret.intimatetracker.data.sync.RestoreOutcome
 import com.mysecret.intimatetracker.data.sync.SecureStore
 import com.mysecret.intimatetracker.data.sync.SnapshotBuilder
 import com.mysecret.intimatetracker.data.sync.SnapshotManifest
+import com.mysecret.intimatetracker.data.sync.SyncException
 import com.mysecret.intimatetracker.data.sync.WebDavClient
 import com.mysecret.intimatetracker.data.sync.WebDavClientFactory
 import com.mysecret.intimatetracker.data.sync.WebDavConfig
+import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.dictionaryNameKey
 import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import kotlinx.coroutines.runBlocking
@@ -43,12 +49,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.security.MessageDigest
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 
 /**
  * 单设备备份 / 恢复的端到端行为（当前基线：dictionary_item + record_dictionary_ref）：
  * - 备份只上传，不下载合并；照片按文件增量上传；
- * - 内容没变时零网络请求；
+ * - 内容没变时零上传（只做状态目录探测）；
  * - 恢复是整包替换（包括设置与两张新字典表），不是 LWW 合并，恢复后不自动补默认项；
  * - 备份包不含 settings 行 / tombstone / 旧字典表；
  * - 恢复只接受当前基线；旧版本备份不再迁移、不再读取；
@@ -65,6 +74,10 @@ class BackupFlowTest {
     private lateinit var dav: FakeDav
     private lateinit var manager: BackupManager
     private lateinit var secureStore: SecureStore
+    private lateinit var stateStore: BackupStateStore
+    private lateinit var mediaLedger: MediaLedger
+    private lateinit var snapshotBuilder: SnapshotBuilder
+    private lateinit var time: LocalTime
 
     private val config = WebDavConfig("https://example.com/dav", "u", "p")
     private val dbName = "backup-flow-test.db"
@@ -90,15 +103,37 @@ class BackupFlowTest {
         dav = FakeDav()
         secureStore = SecureStore(testContext)
         secureStore.setBackupPassphrase("")
+        stateStore = BackupStateStore(File(filesRoot, "backup/state.properties"))
+        mediaLedger = MediaLedger(
+            rows = RoomMediaRowSource(db),
+            files = FilesDirMediaFileStore(filesRoot),
+            stateStore = stateStore,
+        )
+        time = LocalTime.system()
+        manager = managerAt(time)
+    }
+
+    /** 用指定时钟 / 共享状态与媒体清单组装一套 BackupManager，供固定时间用例使用。 */
+    private fun managerAt(clock: LocalTime): BackupManager {
+        snapshotBuilder = SnapshotBuilder(
+            context = testContext,
+            db = db,
+            mediaLedger = mediaLedger,
+            time = clock,
+        )
         manager = BackupManager(
             context = testContext,
             db = db,
             clientFactory = object : WebDavClientFactory {
                 override fun create(config: WebDavConfig): WebDavClient = dav
             },
-            snapshotBuilder = SnapshotBuilder(testContext, db),
+            snapshotBuilder = snapshotBuilder,
             secureStore = secureStore,
+            mediaLedger = mediaLedger,
+            stateStore = stateStore,
+            time = clock,
         )
+        return manager
     }
 
     @After
@@ -137,6 +172,23 @@ class BackupFlowTest {
                 id = "photo-1",
                 recordId = recordId,
                 relPath = photoRel,
+                createdAt = 1_000,
+                updatedAt = 1_000,
+            ),
+        )
+    }
+
+    /** 往本机写一张指定路径的照片并插入 photo 行。 */
+    private suspend fun addPhoto(recordId: String, id: String, relPath: String, size: Int = 32) {
+        File(filesRoot, relPath).apply {
+            parentFile?.mkdirs()
+            writeBytes(ByteArray(size) { it.toByte() })
+        }
+        db.photoDao().insert(
+            PhotoEntity(
+                id = id,
+                recordId = recordId,
+                relPath = relPath,
                 createdAt = 1_000,
                 updatedAt = 1_000,
             ),
@@ -299,6 +351,18 @@ class BackupFlowTest {
 
         assertEquals(BackupResult.UpToDate, backup())
         assertEquals("内容没变不应该再发 PUT", putsAfterFirst, dav.putCount)
+    }
+
+    @Test
+    fun backup_with_photos_and_no_changes_is_up_to_date() = runBlocking {
+        record("r1", 1_000)
+        photo("r1")
+        addPhoto("r1", "photo-2", "images/2026-11/y.jpg", size = 40)
+        assertTrue(backup() is BackupResult.Success)
+        val putsAfterFirst = dav.putCount
+
+        assertEquals("有照片且内容未变也应零上传", BackupResult.UpToDate, backup())
+        assertEquals(putsAfterFirst, dav.putCount)
     }
 
     @Test
@@ -590,6 +654,262 @@ class BackupFlowTest {
         assertEquals("只删孤儿", 1, outcome.deleted)
         assertTrue(dav.files.containsKey("IntimateTracker/media/2026-11/x.jpg"))
         assertFalse(dav.files.containsKey(orphan))
+    }
+
+    @Test
+    fun sweep_aborts_when_any_snapshot_is_unreadable() = runBlocking {
+        record("r1", 1_000)
+        photo("r1")
+        assertTrue(backup() is BackupResult.Success)
+        val orphan = "IntimateTracker/media/2026-11/orphan.jpg"
+        dav.files[orphan] = ByteArray(8)
+        // 历史目录里的快照读不出来（损坏）：清理必须整体中止，不能删任何文件。
+        dav.files["IntimateTracker/state/history/backup-20261128.zip"] = ByteArray(16) { 1 }
+
+        val error = runCatching { manager.sweepRemoteMedia(config) }.exceptionOrNull()
+
+        assertTrue("损坏快照应中止清理: $error", error is SyncException)
+        assertTrue("孤儿不能被删", dav.files.containsKey(orphan))
+        assertTrue("在册媒体也不能被删", dav.files.containsKey("IntimateTracker/media/2026-11/x.jpg"))
+    }
+
+    @Test
+    fun sweep_aborts_when_no_remote_snapshots_exist() = runBlocking {
+        val orphan = "IntimateTracker/media/2026-11/orphan.jpg"
+        dav.files[orphan] = ByteArray(8)
+
+        val error = runCatching { manager.sweepRemoteMedia(config) }.exceptionOrNull()
+
+        assertTrue(error is SyncException)
+        assertEquals("E_NOT_FOUND", (error as SyncException).code)
+        assertTrue(dav.files.containsKey(orphan))
+    }
+
+    @Test
+    fun sweep_aborts_when_encrypted_snapshot_has_no_passphrase() = runBlocking {
+        record("r1", 1_000)
+        photo("r1")
+        secureStore.setBackupPassphrase("123456")
+        db.settingsDao().put(SettingEntity(BackupManager.KEY_BACKUP_ENCRYPT, "true"))
+        assertTrue(backup() is BackupResult.Success)
+        val orphan = "IntimateTracker/media/2026-11/orphan.jpg"
+        dav.files[orphan] = ByteArray(8)
+        // 本机口令丢失：加密快照读不出，清理必须中止。
+        secureStore.setBackupPassphrase("")
+
+        val error = runCatching { manager.sweepRemoteMedia(config) }.exceptionOrNull()
+
+        assertTrue("缺口令应中止清理: $error", error is SyncException)
+        assertEquals("E_PASS", (error as SyncException).code)
+        assertTrue(dav.files.containsKey(orphan))
+    }
+
+    @Test
+    fun sweep_keeps_photos_referenced_only_by_old_snapshots() = runBlocking {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val fixed = LocalTime(zone, Clock.fixed(Instant.parse("2026-11-29T12:00:00Z"), zone))
+        manager = managerAt(fixed)
+        record("r1", 1_000)
+        photo("r1")
+        assertTrue(backup() is BackupResult.Success) // 当天历史快照引用 x.jpg
+        val orphan = "IntimateTracker/media/2026-11/orphan.jpg"
+        dav.files[orphan] = ByteArray(8)
+
+        // 备份后删除照片再备份：current.zip 不再引用 x.jpg，但旧历史快照仍引用。
+        db.photoDao().softDelete("photo-1", 3_000)
+        File(filesRoot, photoRel).delete()
+        assertTrue(backup() is BackupResult.Success)
+
+        val outcome = manager.sweepRemoteMedia(config)
+
+        assertTrue("旧快照仍引用的照片必须保留", dav.files.containsKey("IntimateTracker/media/2026-11/x.jpg"))
+        assertFalse("孤儿应被删除", dav.files.containsKey(orphan))
+        assertEquals(1, outcome.deleted)
+    }
+
+    @Test
+    fun backup_repairs_media_when_local_upload_index_is_lost() = runBlocking {
+        record("r1", 1_000)
+        photo("r1")
+        assertTrue(backup() is BackupResult.Success)
+        val indexBefore = stateStore.load().media
+        assertTrue("首次备份应记录已上传索引", "2026-11/x.jpg" in indexBefore)
+
+        // 模拟索引丢失：状态包哈希与远端都还在，只把 media 索引清空。
+        stateStore.save(stateStore.load().copy(media = emptyMap()))
+
+        val result = backup()
+
+        assertTrue("索引丢失时应补传照片而不是 UpToDate: $result", result is BackupResult.Success)
+        assertEquals(1, (result as BackupResult.Success).mediaUploaded)
+        assertEquals(32L, stateStore.load().media["2026-11/x.jpg"])
+    }
+
+    @Test
+    fun fill_partial_missing_reports_failed_and_retries() = runBlocking {
+        record("r1", 1_000)
+        photo("r1")
+        addPhoto("r1", "photo-2", "images/2026-11/y.jpg", size = 40)
+        assertTrue(backup() is BackupResult.Success)
+        val zip = currentZip()
+
+        File(filesRoot, photoRel).delete()
+        File(filesRoot, "images/2026-11/y.jpg").delete()
+        dav.files.remove("IntimateTracker/media/2026-11/y.jpg")
+
+        val outcome = manager.restoreFromLocalFile(zip)
+        assertTrue(outcome is RestoreOutcome.Replaced)
+        assertEquals(2, (outcome as RestoreOutcome.Replaced).missingMedia)
+
+        val fill = manager.fillMissingMedia(config)
+        assertEquals(1, fill.filled)
+        assertEquals(1, fill.failed)
+        assertEquals(1, fill.missing)
+        assertTrue(File(filesRoot, photoRel).isFile)
+        assertFalse(File(filesRoot, "images/2026-11/y.jpg").exists())
+
+        // 远端恢复 y 后再补：只剩 y，补齐后无失败。
+        dav.files["IntimateTracker/media/2026-11/y.jpg"] = ByteArray(40) { it.toByte() }
+        val retry = manager.fillMissingMedia(config)
+        assertEquals(1, retry.filled)
+        assertEquals(0, retry.failed)
+        assertEquals(0, retry.missing)
+        assertTrue(File(filesRoot, "images/2026-11/y.jpg").isFile)
+    }
+
+    @Test
+    fun fill_missing_media_decrypts_encrypted_remote_files() = runBlocking {
+        record("r1", 1_000)
+        photo("r1")
+        secureStore.setBackupPassphrase("123456")
+        db.settingsDao().put(SettingEntity(BackupManager.KEY_BACKUP_ENCRYPT, "true"))
+        assertTrue(backup() is BackupResult.Success)
+        val zip = currentZip()
+        File(filesRoot, photoRel).delete()
+
+        val outcome = manager.restoreFromLocalFile(zip)
+        assertTrue(outcome is RestoreOutcome.Replaced)
+        assertEquals(1, (outcome as RestoreOutcome.Replaced).missingMedia)
+
+        val fill = manager.fillMissingMedia(config)
+        assertEquals(1, fill.filled)
+        assertEquals(0, fill.failed)
+        assertEquals(0, fill.missing)
+        assertEquals(32, File(filesRoot, photoRel).readBytes().size)
+    }
+
+    @Test
+    fun fill_does_not_mark_unbacked_photos_as_uploaded() = runBlocking {
+        record("r1", 1_000)
+        photo("r1") // 已备份的 x.jpg
+        assertTrue(backup() is BackupResult.Success)
+        addPhoto("r1", "photo-2", "images/2026-11/y.jpg", size = 40) // 新照片，还没备份
+
+        // 没有缺图时点「补齐照片」：不能把新照片 B 误标成已上传。
+        val fill = manager.fillMissingMedia(config)
+        assertEquals(0, fill.filled)
+        assertEquals(0, fill.failed)
+        assertFalse("补齐不应把未上传的 B 记入索引", "2026-11/y.jpg" in stateStore.load().media)
+
+        val result = backup()
+        assertTrue("备份应上传尚未上传的 B: $result", result is BackupResult.Success)
+        assertEquals(1, (result as BackupResult.Success).mediaUploaded)
+        assertTrue(dav.files.containsKey("IntimateTracker/media/2026-11/y.jpg"))
+    }
+
+    @Test
+    fun export_contains_only_live_local_photos_and_can_restore_them() = runBlocking {
+        record("r1", 1_000)
+        photo("r1")
+        // 孤儿文件、已删照片残留、路径越界的行都不应该进入导出包 / 清单。
+        File(filesRoot, "images/2026-11/orphan.jpg").apply {
+            parentFile?.mkdirs()
+            writeBytes(ByteArray(8))
+        }
+        addPhoto("r1", "photo-deleted", "images/2026-11/deleted.jpg", size = 8)
+        db.photoDao().softDelete("photo-deleted", 2_000)
+        db.photoDao().insert(
+            PhotoEntity(
+                id = "photo-evil",
+                recordId = "r1",
+                relPath = "images/../evil.jpg",
+                createdAt = 1_000,
+                updatedAt = 1_000,
+            ),
+        )
+
+        val built = snapshotBuilder.build(includePhotos = true)
+        val exportZip = File(cacheRoot, "export.zip")
+        try {
+            built.zip.copyTo(exportZip, overwrite = true)
+        } finally {
+            built.zip.delete()
+        }
+        try {
+            java.util.zip.ZipFile(exportZip).use { zipFile ->
+                val names = zipFile.entries().asSequence().map { it.name }.toList()
+                assertTrue("在册且本地存在的照片应进包: $names", "photos/2026-11/x.jpg" in names)
+                assertFalse("孤儿文件不进包", "photos/2026-11/orphan.jpg" in names)
+                assertFalse("已删照片不进包", "photos/2026-11/deleted.jpg" in names)
+                assertFalse("非法路径不进包", "photos/../evil.jpg" in names)
+                assertFalse("任何照片都不应写到 photos/ 之外", names.any { it.contains("..") })
+            }
+            val inspection = BackupArchive.inspect(exportZip)
+            assertNotNull(inspection)
+            assertEquals("只打包在册且本地存在的照片", 1, inspection!!.photoEntries)
+            assertEquals("manifest.photos 只算校验通过的在册行", 1, inspection.manifest.photos)
+
+            // 删除本地照片后从导出包恢复：文件直接从 photos/ 解出，缺图 0。
+            File(filesRoot, photoRel).delete()
+            val outcome = manager.restoreFromLocalFile(exportZip)
+            assertTrue("恢复结果: $outcome", outcome is RestoreOutcome.Replaced)
+            assertEquals(0, (outcome as RestoreOutcome.Replaced).missingMedia)
+            assertEquals(
+                "恢复结果的照片数按校验后的在册行算（非法 / 已删行不计）",
+                1,
+                outcome.photos,
+            )
+            assertTrue(File(filesRoot, photoRel).isFile)
+        } finally {
+            exportZip.delete()
+        }
+    }
+
+    @Test
+    fun backup_and_restore_safety_snapshot_use_injected_local_time() = runBlocking {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val instant = Instant.parse("2026-11-29T16:30:00Z") // 本地 2026-11-30 00:30
+        val fixed = LocalTime(zone, Clock.fixed(instant, zone))
+        manager = managerAt(fixed)
+        record("r1", 1_000)
+        photo("r1")
+
+        assertTrue(backup() is BackupResult.Success)
+
+        assertTrue(
+            "历史快照名按本地日期：2026-11-30",
+            dav.files.containsKey("IntimateTracker/state/history/backup-20261130.zip"),
+        )
+        assertEquals(instant.toEpochMilli(), stateStore.load().lastBackupAt)
+        assertEquals(
+            instant.toEpochMilli(),
+            db.settingsDao().get(BackupManager.KEY_LAST_SYNC)?.toLongOrNull(),
+        )
+
+        val zip = currentZip()
+        val outcome = manager.restoreFromLocalFile(zip)
+        assertTrue(outcome is RestoreOutcome.Replaced)
+        assertEquals(
+            "恢复前快照名按本地时间：2026-11-30 00:30:00",
+            "pre-restore-20261130-003000.zip",
+            (outcome as RestoreOutcome.Replaced).safetySnapshot,
+        )
+        assertEquals(
+            "本地文件恢复：保留本机可用媒体索引",
+            mapOf("2026-11/x.jpg" to 32L),
+            stateStore.load().media,
+        )
+        assertEquals("", stateStore.load().remoteKey)
     }
 
     // ---------------------------------------------------------------------

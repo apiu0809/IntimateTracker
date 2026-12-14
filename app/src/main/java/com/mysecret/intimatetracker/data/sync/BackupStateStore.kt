@@ -63,10 +63,14 @@ class BackupStateStore(private val file: File) {
         val tmp = File(file.parentFile, file.name + ".tmp")
         try {
             tmp.outputStream().buffered().use { properties.store(it, null) }
-            if (file.exists() && !file.delete()) throw IOException("无法覆盖备份状态文件")
+            // Android / Linux 上 rename 会原子替换旧文件，读者不会看到「文件先被删掉」的窗口；
+            // Windows（JVM 单测）不允许 rename 覆盖，再退回先删后改名。
             if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
+                if (file.exists() && !file.delete()) throw IOException("无法覆盖备份状态文件")
+                if (!tmp.renameTo(file)) {
+                    tmp.copyTo(file, overwrite = true)
+                    tmp.delete()
+                }
             }
         } finally {
             if (tmp.exists()) tmp.delete()

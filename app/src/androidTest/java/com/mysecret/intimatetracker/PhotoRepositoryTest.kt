@@ -12,6 +12,7 @@ import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.RecordEntity
 import com.mysecret.intimatetracker.data.repo.PhotoRepository
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
+import com.mysecret.intimatetracker.domain.LocalTime
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -21,6 +22,9 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
 
 @RunWith(AndroidJUnit4::class)
 class PhotoRepositoryTest {
@@ -103,6 +107,30 @@ class PhotoRepositoryTest {
         repository.delete(photo)
 
         assertTrue(repository.photosFor("r1").isEmpty())
+        assertTrue(!repository.fileFor(photo.relPath).exists())
+    }
+
+    @Test
+    fun import_and_delete_use_injected_local_time_and_month_directory() = runBlocking {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val instant = Instant.parse("2026-11-30T16:30:00Z") // 本地 2026-12-01 00:30
+        val fixed = LocalTime(zone, Clock.fixed(instant, zone))
+        val repository = PhotoRepository(context, db, SyncTrigger { }, fixed)
+
+        val photo = repository.import("r1", listOf(sourceImage(200, 200))).first()
+        try {
+            assertTrue(
+                "照片目录按注入时钟的本地月份：${photo.relPath}",
+                photo.relPath.startsWith("images/2026-12/"),
+            )
+            assertEquals(instant.toEpochMilli(), photo.createdAt)
+            assertEquals(instant.toEpochMilli(), photo.updatedAt)
+        } finally {
+            repository.delete(photo)
+        }
+
+        val deleted = db.photoDao().allForSync().first { it.id == photo.id }
+        assertEquals("软删时间也走注入时钟", instant.toEpochMilli(), deleted.deletedAt)
         assertTrue(!repository.fileFor(photo.relPath).exists())
     }
 }

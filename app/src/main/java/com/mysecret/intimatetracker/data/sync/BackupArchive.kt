@@ -17,7 +17,7 @@ import java.util.zip.ZipOutputStream
  * manifest.properties   这份快照的元信息（版本 / 数量 / 数据库哈希）
  * settings.properties   用户偏好（白名单，见 [SettingsBackup]）
  * tracker.db            数据库快照
- * photos/…              仅手动导出时包含（云端备份的照片在 media/ 目录按文件存）
+ * photos/…              仅手动导出时包含在册且本机存在的照片（云端备份的照片在 media/ 目录按文件存）
  * avatars/…             伴侣头像（很小，随状态包走）
  * ```
  *
@@ -56,7 +56,8 @@ object BackupArchive {
         settings: Map<String, String>,
         target: File,
         avatarsDir: File? = null,
-        photosDir: File? = null,
+        /** inner（相对 images/）→ 本地文件；只打包这里明确给出的照片。 */
+        photoFiles: Map<String, File> = emptyMap(),
     ) {
         target.parentFile?.mkdirs()
         ZipOutputStream(target.outputStream().buffered()).use { zip ->
@@ -72,7 +73,12 @@ object BackupArchive {
             dbFile.inputStream().buffered().use { it.copyTo(zip) }
             zip.closeEntry()
 
-            packDir(zip, photosDir, PHOTOS_PREFIX)
+            photoFiles.toSortedMap().forEach { (inner, file) ->
+                if (!file.isFile) return@forEach
+                zip.putNextEntry(ZipEntry(PHOTOS_PREFIX + inner))
+                file.inputStream().buffered().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
             packDir(zip, avatarsDir, AVATARS_PREFIX)
         }
     }

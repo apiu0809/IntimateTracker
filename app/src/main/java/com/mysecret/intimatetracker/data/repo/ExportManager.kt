@@ -7,13 +7,13 @@ import android.provider.MediaStore
 import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.sync.SecureStore
 import com.mysecret.intimatetracker.data.sync.SnapshotBuilder
+import com.mysecret.intimatetracker.domain.LocalTime
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -30,6 +30,7 @@ class ExportManager @Inject constructor(
     private val db: AppDatabase,
     private val snapshotBuilder: SnapshotBuilder,
     private val secureStore: SecureStore,
+    private val time: LocalTime = LocalTime.system(),
 ) {
 
     /**
@@ -44,7 +45,7 @@ class ExportManager @Inject constructor(
         val built = snapshotBuilder.build(includePhotos = true)
         try {
             val archive: File = built.zip
-            val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+            val stamp = time.localDateTime(time.now()).format(EXPORT_STAMP)
             val fileName = "IntimateTracker-$stamp.zip"
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, fileName)
@@ -123,6 +124,8 @@ class ExportManager @Inject constructor(
     }
 
     private companion object {
+        val EXPORT_STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm", Locale.US)
+
         /** 业务表：排除 SQLite 内部表、`android_metadata` 与 Room 自己的 `room_*` 表。 */
         const val BUSINESS_TABLES_SQL = """
             SELECT name FROM sqlite_master
