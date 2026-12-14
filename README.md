@@ -6,9 +6,9 @@
 
 ## 当前版本
 
-上一发布：**v1.16.0**（versionCode 71，数据库 v7，2026-12-15）。
+**v2.0.0**（versionCode 72，数据库 v8，2026-12-15）。上一发布：**v1.16.0**（versionCode 71，数据库 v7，2026-12-15）。
 
-当前为**架构改造开发基线（未发版）**：数据库 **v8 全新安装基线**；历史真相改为「label 即真相」；日历 / 历史 / 统计统一「和谁」多选模型（`WhoSelection`），统计改为一次范围加载 + 纯 `StatsReport`；本地日期换算、日/月/自订范围、统计期间与上一区间、DatePicker UTC 桥接统一为 `LocalTime` module（时钟经 `Clock` seam 注入）；记录表单的 14 字段目录、草稿、可见性、幽灵项、图标推导与表单 ↔ 草稿转换统一为 `RecordEditor` module（标签 / 图标只在 `RecordFieldUi` 定义一次）；照片的在册 / 本地可用 / 已上传 / 缺失 / 待上传 / 被引用统一为媒体清单 module（`MediaManifest` + `MediaLedger`），备份与媒体时间也接入 `LocalTime`；`record.is_solo` 已删除，一个人由伴侣关联推导。旧库（DB v7 及更早）不迁移、旧备份不恢复，安装前需清除应用数据或重装。决策见 [`docs/adr/`](docs/adr/)，术语见 [`GLOSSARY.md`](GLOSSARY.md)。
+v2.0.0 为**架构改造版本**：数据库 **v8 全新安装基线**；历史真相改为「label 即真相」；日历 / 历史 / 统计统一「和谁」多选模型（`WhoSelection`），统计改为一次范围加载 + 纯 `StatsReport`；本地日期换算、日/月/自订范围、统计期间与上一区间、DatePicker UTC 桥接统一为 `LocalTime` module（时钟经 `Clock` seam 注入）；记录表单的 14 字段目录、草稿、可见性、幽灵项、图标推导与表单 ↔ 草稿转换统一为 `RecordEditor` module（标签 / 图标只在 `RecordFieldUi` 定义一次）；照片的在册 / 本地可用 / 已上传 / 缺失 / 待上传 / 被引用统一为媒体清单 module（`MediaManifest` + `MediaLedger`），备份与媒体时间也接入 `LocalTime`；`record.is_solo` 已删除，一个人由伴侣关联推导。**这是破坏性基线变更**：旧库（DB v7 及更早）不迁移、旧备份不恢复，安装前必须清除应用数据或重装。决策见 [`docs/adr/`](docs/adr/)，术语见 [`GLOSSARY.md`](GLOSSARY.md)。
 
 文档按用途拆开，日常开发只需要前 3 行：
 
@@ -100,7 +100,7 @@ keyPassword=******
 ## 发布 Release
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version v1.16.0
+powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version v2.0.0
 ```
 
 （示例为当前版本；发版时替换为当次版本号。）脚本会从 `CHANGELOG.md` 提取对应小节生成 notes，创建或更新 Release，并上传 `releases/IntimateTracker-vX.Y.Z-arm64-v8a.apk`。加 `-Draft` 建草稿，加 `-SkipAsset` 只改说明。
@@ -152,12 +152,12 @@ powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version v1.1
 ## 已知限制
 
 - 仅提供 `arm64-v8a`（调试可用 `-PwithX86` 额外出 x86_64 包）；release 已开启 R8 代码/资源裁剪，但关闭混淆（崩溃堆栈可读；APK 体积随版本变化）
-- **全新安装基线**：DB v8 不迁移旧库（DB v7 及更早），旧安装需清除应用数据或重装；旧版本备份不再恢复，只接受当前 DB v8 基线备份。v8 在未发版期间删除了 `record.is_solo`，此前生成的 v8 库同样不兼容，需清除应用数据或重装
+- **全新安装基线**：DB v8 不迁移旧库（DB v7 及更早），旧安装需清除应用数据或重装；旧版本备份不再恢复，只接受当前 DB v8 基线备份。v2.0.0 首次发布 v8 基线；开发期内删除了 `record.is_solo`，此前生成的含 `is_solo` 的 v8 库同样不兼容，需清除应用数据或重装
 - v8 之后重新修改 schema 时，从 v8 起恢复“显式迁移 + `MigrationTest`”的流程，规则见 [`docs/DB_MIGRATION.md`](docs/DB_MIGRATION.md)
 - 备份是单设备语义，不做多设备合并/冲突解决
 - 导出到系统下载目录要求 Android 10+
 - 「跟随壁纸」取色依赖 ROM 是否提供壁纸代表色；不提供时可在偏好设置里选图片取色
-- 生物识别成功路径无自动化覆盖（instrumentation 不触达 `BiometricPrompt`），需真机手测
+- 生物识别成功路径无自动化覆盖（instrumentation 不触达 `BiometricPrompt`）；v2.0.0 已在真机手测通过，后续版本仍需真机手测
 
 ## 隐私
 

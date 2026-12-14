@@ -5,6 +5,52 @@
 > 本文件同时是应用内「更新日志」的数据源（构建时复制进 APK assets），也是 Release notes 的唯一来源。
 > 只追加、不改写已发布的历史；日常开发无需通读，发版时新增本节即可。重大版本摘要见 [`docs/HISTORY.md`](docs/HISTORY.md)。
 
+## [2.0.0] - 2026-12-15
+
+### 新增
+
+- **记录编辑器 module**：14 字段目录（顺序 / key / 设置键）、表单草稿 `RecordForm`、写入形状 `RecordDraft`、可见性 ≥2、幽灵项合并、图标推导、照片上限与 `RecordForm ↔ RecordDraft` 双向转换收拢到 `domain/RecordEditor.kt`；字段标签与卡片图标只在 `ui/record/RecordFieldUi.kt` 定义一次，表单 / 简化输入 / 详情按同一份目录渲染；新增 `RecordEditorTest`（目录 / 可见性 / 转换 / 图标 / 幽灵项 / 照片上限）与 `SettingsRepositoryTest` 的「隐藏到 2 项被拒」「并发隐藏不低于 2 项」用例
+- **媒体清单 module**：照片在册 / 本地可用 / 已上传 / 缺失 / 待上传 / 被快照引用统一由 `domain/MediaManifest.kt` + `data/media/MediaLedger.kt` 定义；备份上传、对账、缺失计数、补图、清理、手动导出与快照计数都消费它；补图只把本次成功写回的文件记入索引，未备份的新照片仍会在下次备份上传
+- **本地时间 module 与时钟 seam**：`LocalTime` 统一 epoch ↔ 本地日期 / 月份 / 时分、日 / 月 / 自订范围（日终 = 次日本地 00:00 - 1ms，跨 DST 正确）、6 种统计期间与上一区间、DatePicker UTC 桥接；系统时钟藏在 `Clock` seam 后，测试可注入固定时钟
+- **统一「和谁」选择与统计报告**：日历 / 历史 / 统计共用 `WhoSelection`（一个人 + 可筛选伴侣；5 色槽位、最多 5 项；无选择 = 全部；多选 OR；一个人可与伴侣同选）与共享 `WhoFilterSection`；统计改为 3 条范围加载 + 纯 `StatsReport`
+- **历史真相 label 即真相**：关联行 `label` 成为历史展示名的唯一真相；写入 / 改名时由 `HistoryTruth` module 同步，读取直接使用，不再回查父行当前名；编辑记录保留已删 / 已彻底删除的历史选项（幽灵项）
+- **导出只含在册照片**：手动导出 zip 只打包在册且本机存在的照片 + 头像，不再整目录打包；孤儿文件、已删照片残留、非法路径行不进包
+
+### 变更
+
+- **数据库 v8 全新安装基线（破坏性）**：只导出 `app/schemas/.../8.json`；移除 v1→v7 迁移链、`MigrationTest` 与旧 schema；旧安装（DB v7 及更早）不迁移，**必须清除应用数据或重装**；旧备份（DB v7 及更早）不再恢复（返回 `TooOld`），只接受当前 DB v8 基线备份；v2.0.0 为 v8 首次发布
+- **删除 `record.is_solo`**：一个人 = 没有任何 partner 关联；列表 / 日历 / 统计统一从关联推导，不再按类型名判断；v8 发版前直接改基线并重生成 `8.json`，开发期内含 `is_solo` 的 v8 库不兼容
+- **统计口径**：已删 / 已归档伴侣计入作用域内伴侣人数与排行（无筛选时同样计入），彻底删除不计入；已删排行名带「（已删除）」、已归档不带；字典项仍只显示 label，统计按归一化名合并、同一记录去重，分母不因删除缩水
+- **记录表单**：简化输入里的「记录图示」统一为「记录图标」；字段顺序、14 个开关、图标规则与保存 / 加载语义保持；`SettingsRepository.setFieldVisible` 在互斥区内再校验 ≥2；`RecordDraft` 移入 `domain`，`loadDraft.notes` 保留原始可空值（表单仍还原为 `""`）
+- **本地时间**：6 种期间与 UI 文案不变；日 / 月 / 自订边界按本地日界；自订比较的上一区间改为紧邻其前、相同本地日数（跨 DST 修正旧等长毫秒导致的非零点起点）；备份 / 媒体时间（历史日戳、恢复前快照名、上次时间、保留「今天」、照片月份目录、导出文件名、同步节流）也接入 `LocalTime`，文件名与格式不变
+- **备份 / 媒体**：备份格式（`BACKUP_SCHEMA_VERSION = 3`）、DB 基线、远端布局与 `state.properties` 结构不变，旧 v8 备份 / 旧导出包仍可恢复；备份 `UpToDate` 递增「无待上传照片」条件（正常无变化只做状态目录探测，不 PUT / 不下载；本地索引丢失 / 大小不一致时补传）；补图结束只记录成功写回的文件；清理保持手动、引用 = 当前在册 ∪ 全部快照在册、任一快照不可读 / 无快照 / 加密缺口令即中止；头像不纳入媒体清单
+- **代码结构**：新增 `domain/MediaManifest.kt`、`data/media/MediaLedger.kt`、`di/MediaModule.kt`；`BackupManager` / `SnapshotBuilder` / `ExportManager` 退为 adapter；`BackupStateStore` 由 `MediaModule` 提供共享单例并改为原子改名写入；`BackupArchive.pack` 改显式 `photoFiles`；`BackupRetention.toDelete` 的 `today` 由调用方传入
+
+### 修复
+
+- 修复补图后会把「本机已有但尚未上传」的新照片误记为已上传，导致下次备份跳过它们、状态包却引用远端不存在照片的问题（现在只记录本次成功补回的文件）
+- 修复手动导出会带出孤儿文件 / 已删照片残留的问题（只打包 `live ∩ local` 照片）
+- 修复快速连续隐藏字段可能落库少于 2 个可见字段的问题（`SettingsRepository.setFieldVisible` 互斥区校验）
+- 修复记录字段标签漂移（简化输入「记录图示」vs 表单 / 详情 / 字符串资源「记录图标」）
+- 修复跨 DST 时日的边界与自订比较上一区间被固定 24 小时 / 等长毫秒切错的问题
+- 修复照片月份目录与 `createdAt` 跨月不一致（同一 `now` 取本地月份）
+- 加固媒体路径守卫：DB 中越界 / 错前缀 / 空段 / 反斜杠 / 百分号 / 控制字符 / `:` `?` `#` 的路径统一忽略，非法远端候选不进入清理删除列表
+
+### 验证
+
+- JVM 单测 **228/228**（24 suites）通过；仪器测试 **142/142**（Pixel_10_Pro 模拟器 Android 17 / x86_64，`-PwithX86`）通过；`assembleDebug`、`assembleRelease`、`lintDebug`（0 errors / 39 warnings）通过
+- 模拟器 UI 冒烟：记录表单字段顺序、简化输入开关与「记录图标」、隐藏字段生效、选类型自动图标、保存、详情、编辑回填；记录 / 日期 / 统计页面正常
+- 真机 24129PN74C（Android 17，v2.0.0 release，versionCode 72）验证：
+  - 覆盖安装 v1.16.0（versionCode 71 / DB v7）后清除应用数据；冷启动正常，日历为空、默认字典正常
+  - 首次导出 zip：`tracker.db` 的 `user_version=8`，7 张表，默认字典 10 类型 / 16 地点 / 12 姿势 / 0 玩具（共 38），`settings` 表为空；manifest `appVersion=2.0.0`、`schemaVersion=3`、`records=0`、`photos=0`、`mediaFiles=0`
+  - 新增含照片记录（口交 / 30 分钟 / 4 星 → 日历显示 👅 + ⭐）与伴侣 `TestPartner`，并新增第二条关联伴侣记录；日历 2 条、历史活动 / 相册、统计（活动 2、伴侣人数 1、一个人 1、平均满意度 4.0、总时长 30 分钟）均正常
+  - 应用锁：开启后重启显示「已锁定」；点「解锁」弹出系统生物识别（指纹 / 数字密码）；触摸指纹传感器后成功进入主界面（成功路径由用户本人在真机完成，ADB 无法模拟真实指纹传感器）
+  - 真实 WebDAV 端到端（本机 `tools/test_webdav.py` + `adb reverse tcp:8099`）：测试连接成功；首次备份「新上传 1 张照片」，服务端出现 `media/2026-12/<uuid>.jpg`（54854 B）、`state/current.zip` 与 `state/history/backup-20261215.zip`；快照库为 DB v8，`records=2`、`photos=1`、`partner=1`、`dictionary_item=38`，manifest `records=2 / photos=1 / mediaFiles=1 / schemaVersion=3`
+  - 无变化再次备份提示「已是最新，没有需要上传的变化」，服务端 `current.zip` 未被改写
+  - 删除含照片记录后从云端 `current.zip` 恢复：恢复 2 条记录 + 1 张照片，缺图由后台补图恢复（维护区显示「照片齐全」）；日历 / 历史 / 相册恢复，再次导出 zip 内含同一 UUID 的 `photos/2026-12/<uuid>.jpg`（manifest `photos=1 / mediaFiles=0`），证明补图写入的文件与云端一致
+  - 手动清理：远端放入 `orphan.jpg` 后执行「清理云端未引用照片」，提示「删除 1 个未引用照片，2 份快照仍引用 1 个文件」；在册照片保留、孤儿删除
+  - 加密媒体 / 加密备份、清理损坏快照 / 无快照 / 加密缺口令中止等路径由仪器测试覆盖（本次真机手工验证为明文 WebDAV + 缺图补齐 + 清理）；验证结束后清除测试相册 / 导出文件并清空应用数据，真机保留 v2.0.0 全新安装
+
 ## [1.16.0] - 2026-12-15
 
 ### 新增

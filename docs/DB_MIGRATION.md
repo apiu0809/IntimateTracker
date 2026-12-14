@@ -1,7 +1,7 @@
 # 数据库基线与迁移（Room）
 
-> 当前基线：**DB v8（全新安装）**。
-> 决策依据：[ADR-0001](adr/0001-fresh-install-baseline.md)、[ADR-0002](adr/0002-history-truth-label-authority.md)、[ADR-0003](adr/0003-unified-who-selection.md)。
+> 当前基线：**DB v8（全新安装，v2.0.0 首次发布）**。
+> 决策依据：[ADR-0001](adr/0001-fresh-install-baseline.md)、[ADR-0002](adr/0002-history-truth-label-authority.md)、[ADR-0003](adr/0003-unified-who-selection.md)、[ADR-0006](adr/0006-backup-media-manifest.md)。
 
 ## 1. 当前基线
 
@@ -10,7 +10,7 @@
 - 7 张表：`partner`、`dictionary_item`、`record`、`photo`、`settings`、`record_partner_cross_ref`、`record_dictionary_ref`。
 - 两张关联表的 `label` 均为 `TEXT NOT NULL`，是历史展示名的唯一真相；写入 / 改名时由 `HistoryTruth` module 维护。读取不再回查父行当前名。
 - 关联表只对 `record` 挂级联外键；删除 / 彻底删除伴侣与字典项不级联删除关联与 label。
-- `record` 不存 `is_solo`：一个人 = 没有任何 partner 关联，由关联推导。v8 尚未发版，候选 02 直接在 v8 基线内删列并重新生成 `8.json`（未新增 v9）；此前生成的含 `is_solo` 的 v8 库不兼容，需清除应用数据或重装。
+- `record` 不存 `is_solo`：一个人 = 没有任何 partner 关联，由关联推导。v2.0.0 首次发布 v8；开发期内候选 02 直接在 v8 基线内删列并重新生成 `8.json`（未新增 v9）；此前生成的含 `is_solo` 的 v8 库不兼容，需清除应用数据或重装。
 - 默认项只由首次建库的 `DefaultDictionaryCallback` 写入（10 类型 / 16 地点 / 12 姿势 / 0 玩具）；升级、重启、恢复备份都不 seed。
 - 候选 05（备份媒体清单 / 时间口径）不改 schema：DB 仍 v8，无迁移；备份包格式仍 `BACKUP_SCHEMA_VERSION = 3`，恢复仍只接受 DB v8。见 [ADR-0006](adr/0006-backup-media-manifest.md)。
 
@@ -23,7 +23,7 @@
 
 ## 3. 以后怎么改 schema
 
-v8 发版之后重新建立迁移链（不再追溯 v7 及更早版本）；v8 发版前只允许在尚未发版的基线内调整并重生成 `8.json`：
+v8 已随 v2.0.0 发布；之后修改 schema 必须从 v8 建立迁移链（不再追溯 v7 及更早版本）。发版前在基线内直接调整并重生成 `8.json` 的做法仅作为历史记录，**不再允许**：
 
 1. 修改 Entity，`APP_DB_VERSION` +1。
 2. 在 `data/db/Migrations.kt` 增加显式 `Migration(old, new)`，并追加到 `ALL`。

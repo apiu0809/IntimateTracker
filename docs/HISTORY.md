@@ -26,12 +26,13 @@
 | v1.15.2 | 2026-11-30 | **日历筛选改色板模型**：5 色 = 5 个筛选上限，颜色按勾选顺序分配、取消不重排；选项改圆角矩形 + 左缘色条，选满后未选项置灰；环色按槽位取 |
 | v1.15.3 | 2026-11-30 | 修复「清空所有数据」闪退：不再用 Room `clearAllTables()`（Room 2.8 的内存失效追踪表 + 系统 SQLite 驱动会 `no such table`），改为自删表；清空失败只提示不崩。并修复「恢复后进历史」闪退：失效追踪表改为落盘（`setInMemoryTrackingMode(false)`），不再依赖单条 SQLite 连接 |
 | v1.16.0 | 2026-12-15 | **字典统一与删除语义收口**（DB v7）：四类字典/四张字典关联表合并为 `dictionary_item` / `record_dictionary_ref`；移除 `tombstone` / 启动种子 / `is_builtin` / `sex_type.emoji`；默认项只首装写入并新增「恢复默认项」；同类名称唯一（含已删占名）；历史字典名字不再标「（已删除）」、统计按名合并；编辑/删除确认保留输入 |
+| v2.0.0 | 2026-12-15 | **架构改造与 DB v8 全新安装基线**：历史真相 label 即真相；统一「和谁」选择与统计报告；本地时间 module 与时钟 seam；记录编辑器 module；备份媒体清单 module 与备份 / 媒体时间口径。旧库 / 旧备份不再兼容，需清数据或重装 |
 
-## 2026-12-15 架构改造（未发版）
+## 2026-12-15 架构改造（v2.0.0）
 
 - **历史真相改为「label 即真相」**：关联行的 `label` 成为历史展示名的唯一真相；写入 / 改名时由 `HistoryTruth` module 同步，读取直接使用，不再回查父行当前名；列表 / 日历 / 详情 / 统计 / 编辑表单 / 筛选共用一套标记与归一化规则。见 [ADR-0002](adr/0002-history-truth-label-authority.md)。
 - **DB v8 全新安装基线**：删除 v1→v7 迁移链、`MigrationTest` 与旧 schema；旧库不迁移、旧备份不恢复，旧安装需清除应用数据或重装；恢复只接受当前 DB 基线。见 [ADR-0001](adr/0001-fresh-install-baseline.md)。
-- **统一「和谁」选择与统计报告**：日历 / 历史 / 统计共用 `WhoSelection`（一个人 + 可筛选伴侣；5 色槽位、最多 5 项；无选择 = 全部；多选 OR），共享 `WhoFilterSection`；统计从 15 条重复 scope 的聚合 SQL 改为 3 条范围加载 + 纯 `StatsReport`；删除 `record.is_solo`（v8 未发版，直接改基线并重生成 `8.json`），一个人统一由伴侣关联推导；已删 / 已归档伴侣计入统计伴侣人数与排行（彻底删除不计入）。见 [ADR-0003](adr/0003-unified-who-selection.md)。
+- **统一「和谁」选择与统计报告**：日历 / 历史 / 统计共用 `WhoSelection`（一个人 + 可筛选伴侣；5 色槽位、最多 5 项；无选择 = 全部；多选 OR），共享 `WhoFilterSection`；统计从 15 条重复 scope 的聚合 SQL 改为 3 条范围加载 + 纯 `StatsReport`；删除 `record.is_solo`（v8 发布前直接改基线并重生成 `8.json`），一个人统一由伴侣关联推导；已删 / 已归档伴侣计入统计伴侣人数与排行（彻底删除不计入）。见 [ADR-0003](adr/0003-unified-who-selection.md)。
 - **本地时间 module 与时钟 seam**：`RecordClock` 深化为 `LocalTime` module，统一 epoch ↔ 本地日期、日/月/自订范围（日终按次日 00:00 - 1ms，跨 DST 正确）、6 种统计期间与上一区间（自订上一区间取紧邻其前、相同本地日数）、DatePicker UTC 桥接；系统时钟经 `Clock` seam 注入，测试用固定时钟；`StatisticsViewModel` 不再私藏时间窗，各展示面只做 adapter，格式化留在 UI。见 [ADR-0004](adr/0004-local-time-module.md)。
 - **记录编辑器 module**：14 字段目录、表单草稿 / 写入形状、可见性 ≥2、幽灵项合并、图标推导与 `RecordForm` ↔ `RecordDraft` 双向转换收拢为 `RecordEditor` module；字段标签与卡片图标只在 `RecordFieldUi` 定义一次（简化输入里的「记录图示」统一为「记录图标」），表单 / 简化输入 / 详情按目录渲染；`RecordDraft` 从 `data/repo` 移入 `domain`。见 [ADR-0005](adr/0005-record-editor-module.md)。
 - **备份媒体清单 module 与备份 / 媒体时间口径**：照片的在册 / 本地可用 / 已上传 / 缺失 / 待上传 / 被快照引用收拢为 `MediaManifest` + `MediaLedger` module；上传、对账、补图、清理、导出与快照计数都消费它；手动导出只带在册且本地存在的照片 + 头像（不再整目录打包）；清理保持手动 + 全部快照引用 + fail-closed；备份格式（format 3 / DB v8 / 远端布局）不变；备份 / 媒体命名、保留「今天」、照片月份目录与时间戳接入 `LocalTime`（格式不变）；头像不纳入清单。见 [ADR-0006](adr/0006-backup-media-manifest.md)。

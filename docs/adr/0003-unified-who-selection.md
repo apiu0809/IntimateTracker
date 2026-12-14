@@ -42,7 +42,7 @@ data class WhoSelection(
 
 - `RecordEntity` / `RecordDraft` / `AddRecordViewModel` / `RecordRepository` / 全部 SQL 与测试 fixture 移除 `is_solo`。
 - 一个人 = 记录没有任何 `record_partner_cross_ref`；`RecordListRow.solo` / `CalendarEntry.solo` 继续从 `partnerIdList` 推导，统计从 `partnerRefs` 推导。
-- DB 仍是 **v8 全新安装基线**：v8 尚未发版，本次直接在基线内删列并重新生成 `app/schemas/.../8.json`，不新增 v9、不保留旧兼容。
+- DB 仍是 **v8 全新安装基线**：本次改动时 v8 尚未发版（v8 后随 v2.0.0 首次发布），直接在基线内删列并重新生成 `app/schemas/.../8.json`，不新增 v9、不保留旧兼容。
 
 ### 3. 统计改为「一次范围加载 + 纯 Kotlin 报告」
 
@@ -69,5 +69,5 @@ data class WhoSelection(
   - 一个人由关联推导，不再有可漂移的 `record.is_solo` 副本。
   - 历史 / 统计共享 5 色槽位与 5 项上限；历史底部面板也显示色板与已选计数。
 - **代码简化**：15 条重复聚合 SQL 降为 3 条范围加载；`CalendarFilter`、`StatsTarget` 与 `soloOnly` 参数被移除；who 的选项来源、匹配、裁剪、标签只保留一处定义。
-- **数据兼容**：v8 仍未发版；任何在本改动之前生成的 v8 数据库（含 `is_solo` 列）不兼容，设备需清除应用数据或重装。备份恢复仍只接受 `user_version == 8` 的备份；旧 v8 结构（含 `is_solo`）若尝试恢复，会在整表替换阶段因列不匹配失败并回滚，本机数据不变。
+- **数据兼容**：本次改动时 v8 仍未发版（v8 后随 v2.0.0 首次发布）；任何在本改动之前生成的 v8 数据库（含 `is_solo` 列）不兼容，设备需清除应用数据或重装。备份恢复仍只接受 `user_version == 8` 的备份；旧 v8 结构（含 `is_solo`）若尝试恢复，会在整表替换阶段因列不匹配失败并回滚，本机数据不变。
 - **测试**：新增 `WhoSelectionTest`（槽位、上限、裁剪、OR 匹配）与 `StatsReportTest`（多选、并集、已删 / 已归档、purged、分母、去重、月度、主动方）；`CalendarRingColorTest` / `RhythmCalculatorTest` / `HistoryFilterTest` / `FilterPruneTest` 适配新模型；`StatsGoldenTest` 等集成测试更新并按新口径补统计多选与删除 / 归档用例。

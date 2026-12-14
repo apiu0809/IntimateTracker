@@ -1,11 +1,11 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照：2026-12-15 · **架构改造开发基线（未发版）**：DB **v8 全新安装基线**；历史真相 **label 即真相** 已落地；**统一「和谁」选择（WhoSelection）与统计报告（StatsReport）** 已落地；**本地时间 module（LocalTime）与时钟 seam** 已落地；**记录编辑器 module（RecordEditor）** 已落地；**备份媒体清单 module（MediaManifest / MediaLedger）与备份/媒体时间口径** 已落地。
-> 上一发布：**v1.16.0**（versionCode 71，DB v7，2026-12-15）。
+> 快照：2026-12-15 · **v2.0.0**（versionCode 72，DB v8；已构建、真机验证，待 push / tag / GitHub Release）；上一发布 **v1.16.0**（versionCode 71，DB v7，2026-12-15）。
 > 用途：接手/继续开发时的最短上下文。先读 [`README.md`](README.md)、[`GLOSSARY.md`](GLOSSARY.md) 与 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
 ## 1. 当前状态
 
+- **当前版本：v2.0.0（DB v8，versionCode 72）**：架构改造汇总版——历史真相 / 统一和谁选择与统计报告 / 本地时间与时钟 seam / 记录编辑器 / 备份媒体清单与备份媒体时间；旧库与旧备份不兼容（清数据或重装）。变更明细见 [`CHANGELOG.md`](CHANGELOG.md) 2.0.0 节；发布产物与验证见 §6。
 - **数据库基线**：`APP_DB_VERSION = 8`；只导出 `app/schemas/.../8.json`。v1→v7 迁移链、`MigrationTest` 与旧 schema 已删除。旧安装（DB v7 及更早）不迁移，必须清除应用数据或重装；旧备份不再恢复。见 [ADR-0001](docs/adr/0001-fresh-install-baseline.md)。
 - **历史真相 module 已落地**（[ADR-0002](docs/adr/0002-history-truth-label-authority.md)）：
   - `domain/HistoryTruth.kt`：纯规则（`resolveLinkLabels` / `partnerDisplayName` / `partnerFilterLabel` / `partnerNamesFromCsv`）与类型。
@@ -18,7 +18,7 @@
   - `domain/WhoSelection.kt`：`partnerSlots` + `soloSlot`，`WHO_SELECTION_LIMIT = 5`；`togglePartner` / `toggleSolo` / `retainAvailable` / `matches` / `activeCount` / `isFull`；匹配复用 `domain/WhoFilter.kt` 的 `matchesWho`。
   - 日历 / 历史 / 统计共用 `WhoSelection`：选项来源统一为 `PartnerRepository.observeFilterable()`（一个人 + 含已删 / 已归档伴侣）；无选择 = 全部；多选 = OR；一个人可与伴侣同选；三处 ViewModel 用 `retainAvailable` 剔除彻底删除的伴侣（直接 collect `observeFilterable()`，避免初始空列表误清）。
   - `CalendarFilter` 与 `StatsTarget` 已删除；`CalendarViewModel.filter: WhoSelection`，`HistoryFilter(who, start, end)`，`StatsQuery(period, who, customStart, customEnd)`（自订起止为 `LocalDate?`）；共享 UI `ui/component/WhoFilterSection.kt`（5 色参考块、未筛选 / 已选 X/5、彩色 chip、选满置灰、`filterLabel()`）；日历环色仍只在 `RingColor.kt` 按槽位取 `PartnerColors`；历史保留日期范围（角标 = 日期范围 1 项 + 和谁已选数）；统计「和谁」改为多选 bottom sheet，无选择显示「全部」。
-  - `record.is_solo` 已从 `RecordEntity` / `RecordDraft` / `RecordRepository` / `AddRecordViewModel` / 全部 SQL 与 fixture 删除；一个人 = 没有任何 partner 关联，`RecordListRow.solo` / `CalendarEntry.solo` 继续由 `partnerIdList` 推导，统计由 `partnerRefs` 推导。`APP_DB_VERSION` 仍为 8，已重新生成 `8.json`（v8 未发版，不新增 v9）。
+- `record.is_solo` 已从 `RecordEntity` / `RecordDraft` / `RecordRepository` / `AddRecordViewModel` / 全部 SQL 与 fixture 删除；一个人 = 没有任何 partner 关联，`RecordListRow.solo` / `CalendarEntry.solo` 继续由 `partnerIdList` 推导，统计由 `partnerRefs` 推导。`APP_DB_VERSION` 仍为 8，已重新生成 `8.json`（v8 发布前直接改基线，不新增 v9）。
   - `StatsDao` 只剩 3 条范围加载（`recordsBetween` / `dictionaryRefsBetween` / `partnerRefsBetween`）；`data/repo/StatsReport.kt` 的纯 `build(records, dictionaryRefs, partnerRefs, partners, who, time)` 一次完成 who 过滤与全部指标；`StatsRepository.load(from, to, who, time)` 加载后交给它；15 条重复 scope 的聚合 SQL 与 `CountItem` / `WeekdayCount` / `MonthCount` / `SumRow` 已删除。
   - 统计新口径：伴侣人数 / 排行计入作用域内被记录关联且 `partner` 行仍存在的伴侣（含已删 / 已归档，无筛选时同样计入）；彻底删除不计入；排行名 = 关联 label + `partnerDisplayName(label, deleted)`（已删带「（已删除）」、已归档不带）；百分比分母 = `total`；多选只筛选记录。字典 label 合并 / 同记录去重 / 分母、防护分母、平均伴侣高潮分母、主动方、星期、月度均按 `ARCHITECTURE.md` §5。
 - **本地时间 module 已落地**（[ADR-0004](docs/adr/0004-local-time-module.md)）：
@@ -40,8 +40,8 @@
   - 手动导出只带在册且本地存在的照片 + 头像（孤儿 / 已删残留 / 非法路径不进包；旧导出包仍可恢复）；`manifest.photos` = 校验通过的在册行数、`mediaFiles` 语义写明；头像不纳入清单；备份格式仍 `BACKUP_SCHEMA_VERSION = 3`、DB v8、远端布局与 `state.properties` 不变（v8 备份仍可恢复，v7 及更早仍 `TooOld`）。
   - 时间口径：`BackupManager` / `SnapshotBuilder` / `PhotoRepository` / `ExportManager` / `SyncWorker` / `SyncScheduler` 注入 `LocalTime`；`BackupRetention.toDelete` 的 `today` 改为必填；照片月份目录用同一 `now`（`images/yyyy-MM`）；文件名 / 时间戳格式不变；`PhotoRepository` 注释与 ARCHITECTURE 的 `yyyy-MM` 对齐。
   - 测试：JVM 新增 `MediaManifestTest`（路径守卫 / 在册 / 本地 / 缺失 / 待上传 / 清理候选与非法远端路径）、`MediaLedgerTest`（清单组装 / 上传索引 / 持久化 / `localIndex` / 旧快照保护 / reader 失败中止 / 空快照拒绝 / 空引用全部视为孤儿）、`BackupArchiveTest` 显式照片条目；仪器 `BackupFlowTest` 补索引丢失补传 / 有照片无变化仍 UpToDate / 清理 fail-closed（损坏快照 / 无快照 / 加密缺口令）/ 旧快照保护 / 部分补图失败重试 / 加密媒体补图 / 补图不把未备份照片标成已上传 / 导出范围与离线恢复 / 恢复照片数口径 / 固定时钟命名 / 非法路径忽略，`PhotoRepositoryTest` 补固定时钟月份与软删时间。
-- **已验证**（2026-12-15，Pixel_10_Pro 模拟器 Android 17 / x86_64，`-PwithX86`）：JVM **228/228**（24 suites）、仪器 **142/142** 通过；`assembleDebug`、`lintDebug` 通过（0 errors / 39 warnings）；模拟器 UI 冒烟通过（04 表单字段顺序 / 简化输入开关与「记录图标」/ 隐藏字段生效 / 选类型自动图标 / 保存 / 详情 / 编辑回填；05 由 JVM + FakeDav 仪器测试覆盖，未做真机 / 真实 WebDAV 手测）。
-- 全部 5 个架构候选（历史真相 / 和谁选择 / 本地时间 / 记录编辑器 / 备份媒体）已落地；待发版前检查（版本号、CHANGELOG、真机验证）。
+- **已验证**（2026-12-15）：JVM **228/228**（24 suites）、仪器 **142/142**（Pixel_10_Pro 模拟器 Android 17 / x86_64，`-PwithX86`）、`assembleDebug`、`assembleRelease`、`lintDebug`（0 errors / 39 warnings）；模拟器 UI 冒烟 + 真机 24129PN74C（Android 17）v2.0.0 清数据后验证 / 生物识别成功路径 / 真实 WebDAV 端到端通过（详情见 `CHANGELOG.md` 2.0.0 验证节与 §6）。
+- 全部 5 个架构候选（历史真相 / 和谁选择 / 本地时间 / 记录编辑器 / 备份媒体）已落地；v2.0.0 已构建并真机验证，**待 push / tag / GitHub Release（等用户明确指示）**。
 
 ## 2. 不要破坏的不变量
 
@@ -114,7 +114,7 @@ $env:ANDROID_SERIAL = "emulator-5554"
 | 类别 | 说明 |
 |---|---|
 | 全新基线 | DB v8 不迁移旧库，旧备份不恢复；旧安装必须清数据 / 重装。发版说明必须提示这一点。 |
-| v8 预发布变更 | `record.is_solo` 已在 v8 未发版时删除并重生成 `8.json`；任何此前生成的 v8 库（含 `is_solo`）不兼容，需清除应用数据或重装。v8 发版后 schema 变化必须走 v9 迁移。 |
+| v8 基线历史变更 | v2.0.0 首次发布 v8；开发期内 `record.is_solo` 已删除并重生成 `8.json`；任何此前生成的含 `is_solo` 的 v8 库不兼容，需清除应用数据或重装。v8 发版后 schema 变化必须走 v9 迁移。 |
 | 写入绕过 | 直接改父行（DAO / SQL）不会同步 label，历史展示保持旧 label；所有写入 / 改名必须走 repository / `HistoryTruth`。新增写入口时补测试。 |
 | 统计口径变化 | 已删 / 已归档伴侣现在计入伴侣人数与排行（无筛选时也计入）；彻底删除不计入；多选只筛选记录，命中记录里关联的仍存在伴侣都计入。改统计 UI / 测试前先读 `ARCHITECTURE.md` §5。 |
 | 本地时间 / DST | 记录时间一律走 `LocalTime`（日终 = 次日本地 00:00 - 1ms，不假设 24 小时）；自订比较上一区间按相同本地日数；不要再直接 `LocalDate.now()` / `ZoneId.systemDefault()` / 固定 `86_400_000` 做记录时间窗或 DatePicker 桥接。 |
@@ -125,8 +125,8 @@ $env:ANDROID_SERIAL = "emulator-5554"
 | 无迁移测试 | 当前没有 `MigrationTest`；未来第一次 v8→v9 改动前先恢复迁移链与测试。 |
 | 模拟器 | 需 `-PwithX86`；release/debug 签名冲突见上。运行仪器测试前确认 `ANDROID_SERIAL=emulator-5554`。 |
 | 真机 | release 签名包存在时 debug 测试包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`；不要为跑测试卸载真机应用。 |
-| 生物识别 | 成功路径无 instrumentation 覆盖，仍需真机手测。 |
-| 发版 | 尚未升 `versionCode` / `versionName`、未写 `CHANGELOG.md`；本轮为架构改造开发基线。 |
+| 生物识别 | 成功路径无 instrumentation 覆盖；v2.0.0 已在真机 24129PN74C 指纹手测通过，后续版本仍需真机手测。 |
+| 发版 | v2.0.0 的 `versionCode 72` / `versionName 2.0.0`、`CHANGELOG.md`、release APK、真机验证均已完成；待用户明确指示后 `tag` / `push` / GitHub Release，发版后再把状态改为已发布。 |
 
 ## 6. 待办 / 后续
 
@@ -138,8 +138,11 @@ $env:ANDROID_SERIAL = "emulator-5554"
 - [x] 备份媒体清单 module：`MediaManifest` + `MediaLedger` 统一在册 / 本地 / 已上传 / 缺失 / 待上传 / 引用；`BackupManager` / `SnapshotBuilder` / `ExportManager` 退为 adapter；导出只含在册且本地存在照片；清理 fail-closed；备份 / 媒体时间接入 `LocalTime`；`MediaManifestTest` / `MediaLedgerTest` / `BackupFlowTest` 新用例 / `PhotoRepositoryTest`；ADR-0006 + 文档同步。
 - [x] 全量验证（05 完成时）：JVM 228/228、仪器 142/142、`assembleDebug`、`lintDebug`；文档同步 ADR-0006 / ARCHITECTURE / GLOSSARY / README / HISTORY / 备份重构-实现说明。
 - [x] 全部 5 个架构候选（01–05）已完成。
-- [ ] 发版前：确定新版本号（DB v8 是破坏性基线变更）、更新 `CHANGELOG.md`、在 `docs/HISTORY.md` 记录本轮架构转折、真机清数据后验证。
-- [ ] 生物识别成功路径补一次真机验证。
+- [x] v2.0.0 发布准备：`versionCode 72` / `versionName 2.0.0`、`CHANGELOG.md` 2.0.0 节、`assembleRelease` 签名包、真机 24129PN74C 清数据后验证（DB v8 / 默认项 / 记录 / 统计 / 导出）、生物识别成功路径真机手测、真实 WebDAV 端到端（备份 / UpToDate / 恢复 / 补图 / 清理）、文档与历史状态同步。
+- [x] 发版前检查（v2.0.0）：版本号、`CHANGELOG.md`、`docs/HISTORY.md` 架构转折、真机清数据后验证、生物识别成功路径、真实 WebDAV 端到端均已确认。
+- [x] 发布产物：`releases/IntimateTracker-v2.0.0-arm64-v8a.apk`（3,753,017 B；SHA-256 `19E72F98ED3A92FA02348EECC077203C9C2CCE2504C2FDC756B56D81CC5156EC`；签名证书 SHA-256 `385b127e...`，与 v1.x 同证书）；最终 APK 已装真机验证冷启动、版本 2.0.0 与 About → 更新日志 2.0.0；真机保持全新安装状态。
+- [ ] 发布 v2.0.0：`git tag -a v2.0.0` / `git push` / `tools\publish_release.ps1 -Version v2.0.0`（**等用户明确指示**；本地 release APK 与验证已完成）。
+- [x] 生物识别成功路径真机验证（v2.0.0，24129PN74C，指纹触摸后成功解锁进入主界面）。
 
 ## 7. 文档维护
 
