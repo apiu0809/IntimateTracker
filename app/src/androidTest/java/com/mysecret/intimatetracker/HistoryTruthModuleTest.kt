@@ -13,7 +13,7 @@ import com.mysecret.intimatetracker.data.history.HistoryTruth
 import com.mysecret.intimatetracker.data.repo.DictionaryRepository
 import com.mysecret.intimatetracker.data.repo.DictionaryWriteResult
 import com.mysecret.intimatetracker.data.repo.PartnerRepository
-import com.mysecret.intimatetracker.data.repo.RecordDraft
+import com.mysecret.intimatetracker.domain.RecordDraft
 import com.mysecret.intimatetracker.data.repo.RecordRepository
 import com.mysecret.intimatetracker.data.repo.StatsRepository
 import com.mysecret.intimatetracker.data.sync.SyncTrigger

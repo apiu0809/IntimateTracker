@@ -10,34 +10,15 @@ import com.mysecret.intimatetracker.data.history.HistoryTruth
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
 import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.RecordLinkSelection
+import com.mysecret.intimatetracker.domain.RecordDraft
 import com.mysecret.intimatetracker.domain.RhythmSettings
 import com.mysecret.intimatetracker.domain.model.DictionaryKind
-import com.mysecret.intimatetracker.domain.model.Initiator
-import com.mysecret.intimatetracker.domain.model.Protection
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
-
-data class RecordDraft(
-    val id: String? = null,
-    val timestamp: Long,
-    val icon: String? = null,
-    val durationMinutes: Int? = null,
-    val satisfaction: Int? = null,
-    val initiator: Initiator? = null,
-    val protection: Protection? = null,
-    val myOrgasmCount: Int = 0,
-    val partnerOrgasmCount: Int = 0,
-    val notes: String? = null,
-    val partnerIds: List<String> = emptyList(),
-    val sexTypeIds: List<String> = emptyList(),
-    val positionIds: List<String> = emptyList(),
-    val toyIds: List<String> = emptyList(),
-    val locationIds: List<String> = emptyList(),
-)
 
 data class RhythmStats(
     val daysSinceLast: Int?,
@@ -126,7 +107,7 @@ class RecordRepository @Inject constructor(
             protection = record.protectionUsed,
             myOrgasmCount = record.myOrgasmCount,
             partnerOrgasmCount = record.partnerOrgasmCount,
-            notes = record.notes.orEmpty(),
+            notes = record.notes,
             partnerIds = dao.partnerIds(id),
             sexTypeIds = dictionaryIds(DictionaryKind.SEX_TYPE),
             positionIds = dictionaryIds(DictionaryKind.POSITION),

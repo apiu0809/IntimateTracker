@@ -12,7 +12,7 @@ import com.mysecret.intimatetracker.data.db.RecordPartnerCrossRef
 import com.mysecret.intimatetracker.data.repo.DictionaryRepository
 import com.mysecret.intimatetracker.data.repo.DictionaryWriteResult
 import com.mysecret.intimatetracker.data.repo.MonthPoint
-import com.mysecret.intimatetracker.data.repo.RecordDraft
+import com.mysecret.intimatetracker.domain.RecordDraft
 import com.mysecret.intimatetracker.data.repo.RecordRepository
 import com.mysecret.intimatetracker.data.repo.StatsRepository
 import com.mysecret.intimatetracker.data.repo.StatsSnapshot

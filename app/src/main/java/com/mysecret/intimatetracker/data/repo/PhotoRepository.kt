@@ -37,7 +37,7 @@ class PhotoRepository @Inject constructor(
 
     suspend fun photosFor(recordId: String): List<PhotoEntity> = db.photoDao().byRecord(recordId)
 
-    /** 把系统相册的 Uri 复制压缩到 filesDir/images/yyyy/MM/<uuid>.jpg，并写入 photo 表。 */
+    /** 把系统相册的 Uri 复制压缩到 filesDir/images/yyyy-MM/<uuid>.jpg，并写入 photo 表。 */
     suspend fun import(recordId: String, uris: List<Uri>): List<PhotoEntity> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val imported = uris.mapNotNull { uri ->

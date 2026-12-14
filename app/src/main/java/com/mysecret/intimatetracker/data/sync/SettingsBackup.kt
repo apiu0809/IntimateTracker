@@ -1,5 +1,6 @@
 package com.mysecret.intimatetracker.data.sync
 
+import com.mysecret.intimatetracker.domain.FormField
 import java.util.Properties
 
 /**
@@ -19,7 +20,7 @@ object SettingsBackup {
     /** 以这些命名空间开头的键是用户偏好。 */
     private val USER_PREFIXES = listOf(
         "theme.",
-        "form.field.",
+        FormField.SETTING_PREFIX,
         "rhythm.",
         "sync.auto.",
         "lock.",

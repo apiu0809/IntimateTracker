@@ -1,4 +1,4 @@
-# 当前实现规格（DB v8 全新基线 · 历史真相 label 即真相 · 统一和谁选择 · 本地时间统一）
+# 当前实现规格（DB v8 全新基线 · 历史真相 label 即真相 · 统一和谁选择 · 本地时间统一 · 记录编辑器目录）
 
 > 本文件是**当前版本唯一的开发规格**，替代已退役的 `prd.md` / `prd-v1.1.md`。
 > 代码与测试是最终事实来源；本文只记录跨文件才能看出来的结构、口径与不变量。
@@ -15,6 +15,7 @@
 - 和谁选择：日历 / 历史 / 统计共用 `WhoSelection` 多选模型（一个人 + 所有可筛选伴侣；5 色槽位、最多 5 项；无选择 = 全部；多选 = OR；一个人可与伴侣同选）；选项含已删 / 已归档伴侣，彻底删除的从选项与已选中剔除。统计的伴侣人数 / 排行计入作用域内仍有 `partner` 行的伴侣（含已删 / 已归档），彻底删除不计入。见 [ADR-0003](adr/0003-unified-who-selection.md)。
 - 一个人：记录没有任何伴侣关联；由关联推导，不再存 `record.is_solo`。
 - 本地时间：记录时间本质是「本地日期 + 时 + 分」；epoch ↔ 本地日期、日 / 月 / 自订范围、统计期间与上一区间、DatePicker UTC 桥接统一由 `LocalTime` module 拥有；时钟经 `Clock` seam 注入（系统时钟 / 测试固定时钟）。见 [ADR-0004](adr/0004-local-time-module.md)。
+- 记录编辑器：14 个字段目录、表单草稿 / 写入形状、`RecordForm` ↔ `RecordDraft` 转换、简化输入可见性（至少保留 2 项）、幽灵项合并与图标推导统一由 `RecordEditor` module 拥有；字段标签与图标只在 UI 映射表定义一次，表单 / 简化输入 / 详情按目录渲染。见 [ADR-0005](adr/0005-record-editor-module.md)。
 
 ## 2. 技术栈与模块
 
@@ -36,8 +37,8 @@ com.mysecret.intimatetracker
 ├── data/repo      Record / Partner / Dictionary / Stats / StatsReport / Settings / Photo / Export
 ├── data/sync      BackupManager / SnapshotBuilder / BackupArchive / BackupCrypto /
 │                  BackupRetention / SettingsBackup / SyncScheduler / SyncWorker
-├── domain         枚举 / 历史真相规则 / 和谁选择（WhoSelection） / 本地时间（LocalTime / StatsPeriod / TimeWindow） / 字典名称归一化 / 节奏计算 / 图标规则 / 筛选口径 / 中文日历 / 主题偏好
-├── ui             calendar / record / history / stats / partner / dictionary /
+├── domain         枚举 / 历史真相规则 / 和谁选择（WhoSelection） / 本地时间（LocalTime / StatsPeriod / TimeWindow） / 记录编辑器（RecordEditor / FormField / RecordForm / RecordDraft / 编辑选项与关联） / 字典名称归一化 / 节奏计算 / 图标规则 / 筛选口径 / 中文日历 / 主题偏好
+├── ui             calendar / record（含 RecordFieldUi 字段标签与图标映射） / history / stats / partner / dictionary /
 │                  more / prefs / lock / sync / theme / component（含 WhoFilterSection / RecordTimeFormat） / navigation
 └── di             Hilt 模块（DatabaseModule / SyncModule / TimeModule）
 ```
@@ -97,14 +98,15 @@ com.mysecret.intimatetracker
 
 ### 4.1 记录表单（14 个可配字段）
 
-字段顺序：记录图标 → 照片 → 伴侣 → 主动方 → 时长 → 满意度 → 类型 → 情趣用品 → 地点 → 姿势 → 防护措施 → 你的高潮 → 伴侣的高潮 → 备注。
+字段目录与顺序由 `domain/RecordEditor.kt` 的 `FormField` 定义：记录图标 → 照片 → 伴侣 → 主动方 → 时长 → 满意度 → 类型 → 情趣用品 → 地点 → 姿势 → 防护措施 → 你的高潮 → 伴侣的高潮 → 备注。字段的中文标签与卡片图标只在 `ui/record/RecordFieldUi.kt` 定义一次；表单卡片、简化输入弹层、详情页都按目录顺序渲染（新增字段时编译器穷举 `when` 会强制补齐标签 / 图标 / 输入控件）。见 [ADR-0005](adr/0005-record-editor-module.md)。
 
+- 表单状态与规则：`domain/RecordEditor` 拥有 `RecordForm`（表单内存态；`iconManual` 只标记本次编辑是否手动选过图标，不落库）、`RecordDraft`（写入 / 读取形状，已从 `data/repo` 移入 domain）与 `RecordForm` ↔ `RecordDraft` 双向转换（0 星与空备注归一化为 null；`loadDraft.notes` 保留原始可空值，`toForm` 还原为 `""`）。`AddRecordViewModel` 只做 adapter：加载记录 / 选项、转发操作、保存与照片副作用。
 - 时间：日期 + 时分在同一个弹窗选择（自绘 7 列月历 + 时/分滚轮；含农历、节气、节日），写入本地时间戳。换算统一走 `LocalTime`（`localDate` / `timeParts` / `atLocal`）；`HH:mm` 与中文日期格式化留在 UI（`RecordTimeFormat.kt` 等），不再有 `RecordClock`。
-- 伴侣：多选；不选 = 一个人。编辑时保留已软删 / 已归档 / 已彻底删除的历史选项；已删除（含彻底删除的幽灵项）标「（已删除）」，已归档只保留选项、不加标记。
-- 字典项：类型 / 情趣用品 / 地点 / 姿势。新建记录只列在用项；编辑记录额外保留已软删项与本记录已选中、但父行已彻底删除的幽灵项（用关联 `label` 补出）。已选中的已删 / 幽灵字典项只显示名字，不加「（已删除）」后缀；取消勾选并保存才会解除关联，保存本身保留旧 id 与 `label`，不丢关联。
-- 图标：记录级自定义图标优先；否则按类型名映射图标（`RecordIcons.TYPE_ICONS`，如 自慰 / 指交 / BDSM / 口交）；一个人且没选类型时兜底 🖐️。类型表不再存 emoji；已删 / 已彻底删除的类型按关联 `label` 名字照常映射图标。
-- 照片：系统多选（每条记录最多 3 张），长边 ≤2048、JPEG 85，落 `filesDir/images/yyyy/MM/`，`photo` 行参与备份。
-- 简化输入：表单内底部弹层，14 个开关；至少保留 2 个字段；设置键 `form.field.<key>.visible`。
+- 伴侣：多选；不选 = 一个人。选项来自 `RecordEditor.mergePartnerOptions`（含已删 / 已归档；本记录已选中、但父行已彻底删除的用关联 `label` 补成幽灵项）与 `visiblePartnerOptions`（新建只列在用；编辑额外保留已选中的已删 / 已归档 / 幽灵项）。已删除（含幽灵项）标「（已删除）」，已归档只保留选项、不加标记。
+- 字典项：类型 / 情趣用品 / 地点 / 姿势。选项来自 `RecordEditor.mergeDictionaryOptions`（按 kind 合并已删项与幽灵项）与 `visibleDictionaryOptions`（新建只列在用；编辑额外保留已选中的已删 / 幽灵项）。已选中的已删 / 幽灵字典项只显示名字，不加「（已删除）」后缀；取消勾选并保存才会解除关联，保存本身保留旧 id 与 `label`，不丢关联。
+- 图标：记录级自定义图标优先；否则按类型名映射图标（`RecordIcons.TYPE_ICONS`，如 自慰 / 指交 / BDSM / 口交）；一个人且没选类型时兜底 🖐️。推导规则（`RecordEditor.previewIcon` / `deriveAutoIcon` / `withSatisfaction` / `withSexType` / `withIcon`）：按选择顺序取第一个有映射的类型图标，否则 5 / 4 星，否则保持原图标；手动选过图标后不再被自动覆盖。类型表不再存 emoji；已删 / 已彻底删除的类型按关联 `label` 名字照常映射图标。
+- 照片：系统多选（每条记录最多 3 张，`RecordEditor.MAX_PHOTOS` / `photoRoom`），长边 ≤2048、JPEG 85，落 `filesDir/images/yyyy-MM/`，`photo` 行参与备份。
+- 简化输入：表单内底部弹层，14 个开关（标签同样来自字段目录）；至少保留 2 个字段（`RecordEditor.setVisible`：显示永远允许；隐藏后不足 2 个可见则拒绝；`SettingsRepository.setFieldVisible` 在互斥区内按最新值再校验一次，连续快速隐藏也不会落库为少于 2 项）；设置键 `form.field.<key>.visible`（`FormField.SETTING_PREFIX`，`SettingsBackup` 按该前缀归类）。
 
 ### 4.2 日历与筛选
 
@@ -200,8 +202,8 @@ com.mysecret.intimatetracker
 
 ## 9. 测试与验证
 
-- JVM 单测：`app/src/test/`，覆盖历史真相纯规则（`HistoryTruthRulesTest`）、和谁选择纯规则（`WhoSelectionTest`）、本地时间 module（`LocalTimeTest`：epoch ↔ 本地日期、DST 日/月边界、6 种期间与固定时钟、DatePicker 桥接）、记录时刻 UI 格式化（`RecordTimeFormatTest`）、统计报告（`StatsReportTest`）、节奏算法、图标规则、筛选口径、中文日历、字典名称归一化（`DictionaryNamesTest`）、默认项数量/名称、备份归档/加密/保留、设置白名单、主题取色、WebDAV URL 等。
-- 仪器测试：`app/src/androidTest/`，覆盖 Room 基线（无迁移链、无 `is_solo`）、历史真相写入 / 改名同步 / 标记 / 幽灵项（`HistoryTruthModuleTest`）、字典/记录仓库与编辑器冲突交互（`DictionaryViewModelTest`）、统计黄金用例（多选 / 一个人+伴侣 / 已删 / 已归档 / 同名合并）、清空、备份流程（当前基线恢复 / 旧版本拒绝 / 不补默认项）、筛选、WebDAV 客户端。
+- JVM 单测：`app/src/test/`，覆盖历史真相纯规则（`HistoryTruthRulesTest`）、和谁选择纯规则（`WhoSelectionTest`）、本地时间 module（`LocalTimeTest`：epoch ↔ 本地日期、DST 日/月边界、6 种期间与固定时钟、DatePicker 桥接）、记录编辑器 module（`RecordEditorTest`：字段目录 / 可见性 ≥2 / 表单 ↔ 草稿 / 图标推导 / 幽灵项）、记录时刻 UI 格式化（`RecordTimeFormatTest`）、统计报告（`StatsReportTest`）、节奏算法、图标规则、筛选口径、中文日历、字典名称归一化（`DictionaryNamesTest`）、默认项数量/名称、备份归档/加密/保留、设置白名单、主题取色、WebDAV URL 等。
+- 仪器测试：`app/src/androidTest/`，覆盖 Room 基线（无迁移链、无 `is_solo`）、历史真相写入 / 改名同步 / 标记 / 幽灵项（`HistoryTruthModuleTest`）、字典/记录仓库与编辑器冲突交互（`DictionaryViewModelTest`）、设置可见性规则与并发隐藏（`SettingsRepositoryTest`）、统计黄金用例（多选 / 一个人+伴侣 / 已删 / 已归档 / 同名合并）、清空、备份流程（当前基线恢复 / 旧版本拒绝 / 不补默认项）、筛选、WebDAV 客户端。
 - 每次改动至少运行：
 
   ```powershell

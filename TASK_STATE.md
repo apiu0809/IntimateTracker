@@ -1,6 +1,6 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照：2026-12-15 · **架构改造开发基线（未发版）**：DB **v8 全新安装基线**；历史真相 **label 即真相** 已落地；**统一「和谁」选择（WhoSelection）与统计报告（StatsReport）** 已落地；**本地时间 module（LocalTime）与时钟 seam** 已落地。
+> 快照：2026-12-15 · **架构改造开发基线（未发版）**：DB **v8 全新安装基线**；历史真相 **label 即真相** 已落地；**统一「和谁」选择（WhoSelection）与统计报告（StatsReport）** 已落地；**本地时间 module（LocalTime）与时钟 seam** 已落地；**记录编辑器 module（RecordEditor）** 已落地。
 > 上一发布：**v1.16.0**（versionCode 71，DB v7，2026-12-15）。
 > 用途：接手/继续开发时的最短上下文。先读 [`README.md`](README.md)、[`GLOSSARY.md`](GLOSSARY.md) 与 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
@@ -28,8 +28,13 @@
   - 日历 / 历史 / 统计 / 节奏 / 详情 / 相册 / 选择器均消费 `LocalTime`：日历用 `monthWindow` / `dayWindow`（删除固定 `DAY_MILLIS`）、历史与相册用 `localDate` / `localMonth`、选择器与统计自订范围用 `dateToPickerMillis` / `pickerMillisToDate`；`RhythmCalculator.compute`、`RecordRepository.rhythm` 接受 `LocalTime`。
   - `HH:mm` 与中文日期格式化留在 UI；新增 `ui/component/RecordTimeFormat.kt`；`RecordClock.kt` 与 `RecordClockTest` 已删除；`StatsReport` / `StatsRepository` / `RhythmCalculator` / `RecordRepository` 不再直接持有 `ZoneId`。
   - 行为口径：6 种期间与 UI 文案不变；自订比较上一区间改为相同本地日数（非 DST 与旧实现一致，跨 DST 修正旧等长毫秒导致的非零点起点）；日 / 月 / 自订边界本地化。
-- **已验证**（2026-12-15，Pixel_10_Pro 模拟器 Android 17 / x86_64，`-PwithX86`）：JVM **184/184**（21 suites）、仪器 **128/128** 通过；`assembleDebug`、`lintDebug` 通过。当前未发版，`versionName` / `versionCode` 未改。
-- 其余架构候选（记录表单 / 备份媒体）尚未实施；04–05 需要先按评审与用户确认关键口径，再开始。
+- **记录编辑器 module 已落地**（[ADR-0005](docs/adr/0005-record-editor-module.md)）：
+  - `domain/RecordEditor.kt`：`FormField` 14 字段目录（枚举顺序 = 表单 / 详情顺序；`key` / `settingKey` = `form.field.<key>.visible`，前缀 `FormField.SETTING_PREFIX`）；`RecordForm` 表单草稿（含不落库的 `iconManual` 标记）；`RecordDraft` 写入 / 读取形状（从 `data/repo` 移入 domain）；`PartnerOption` / `DictionaryOption` / `EditorLink`；`RecordEditor` 纯规则：`defaultVisibility` / `visibilityFromSettings`（仅显式 `"false"` 隐藏）/ `visibleFields` / `setVisible`（≥2：显示永远允许，隐藏后不足 2 个拒绝）、`photoRoom`（每条记录最多 3 张）、`toForm` / `toDraft`（0 星与空备注归一化为 null）、`previewIcon` / `deriveAutoIcon` / `autoIcon` / `withIcon` / `withSatisfaction` / `withSexType`、`mergePartnerOptions` / `mergeDictionaryOptions`、`visiblePartnerOptions` / `visibleDictionaryOptions`。
+  - `ui/record/RecordFieldUi.kt`：`FormField.labelRes` / `FormField.icon` / `FormField.title()` 唯一映射（按枚举穷举）；表单卡片、简化输入弹层、详情页共用。简化输入里的「记录图示」统一为「记录图标」；其余字段顺序 / 标签 / 简化输入说明文案不变。
+  - `AddRecordScreen` 按 `RecordEditor.visibleFields` 顺序渲染字段（`when` 穷举输入控件），`RecordDetailScreen` 按 `FormField.entries` 顺序渲染（跳过 ICON）；`AddRecordViewModel` 退为 adapter（选项映射为 `PartnerOption` / `DictionaryOption`，操作委托 module）；`SettingsRepository` 委托可见性映射，且 `setFieldVisible` 在互斥区内按最新值再套用 `setVisible`（连续快速隐藏也不会落库为 <2，返回是否真正写入）；`SettingsBackup` 使用 `FormField.SETTING_PREFIX`；`RecordRepository` 使用 domain `RecordDraft`，`loadDraft.notes` 保留原始可空值（`toForm` 还原 `""`）。
+  - 无 schema / 备份格式变化；字段顺序、14 个开关、≥2 规则、图标规则、幽灵项与已删 / 已归档选项展示、保存 / 加载语义保持。JVM 新增 `RecordEditorTest` 24 项（目录 / 可见性 / 表单 ↔ 草稿 / 图标 / 幽灵项 / 选项可见性 / 照片上限）；仪器 `SettingsRepositoryTest` 补「隐藏到 2 项后被拒」与「并发隐藏不会低于 2 项」。
+- **已验证**（2026-12-15，Pixel_10_Pro 模拟器 Android 17 / x86_64，`-PwithX86`）：JVM **208/208**（22 suites）、仪器 **130/130** 通过；`assembleDebug`、`lintDebug` 通过（0 errors / 39 warnings）；模拟器 UI 冒烟通过（表单字段顺序 / 简化输入开关与「记录图标」/ 隐藏字段生效 / 选类型自动图标 / 保存 / 详情 / 编辑回填）。
+- 剩余架构候选「备份媒体」尚未实施；开始前需先按评审与用户确认关键口径（调研已完成）。
 
 ## 2. 不要破坏的不变量
 
@@ -46,6 +51,7 @@
 11. 颜色只来自 `SeedScheme` / 主题角色；筛选槽位色只来自 `PartnerColors` 的 5 色板；仅简体中文。
 12. **和谁选择**：日历 / 历史 / 统计共用 `WhoSelection`（一个人 + 可筛选伴侣；5 色槽位、最多 5 项；无选择 = 全部；多选 = OR）；彻底删除的伴侣由 ViewModel 用 `retainAvailable` 裁剪；`matchesWho` 是唯一匹配口径。
 13. **本地时间**：epoch ↔ 本地日期、日 / 月 / 自订范围、统计期间 / 上一区间与 DatePicker UTC 桥接只由 `LocalTime` module 定义；日终按本地次日 00:00 - 1ms（跨 DST 正确）；自订上一区间按相同本地日数；各展示面不直接读 `LocalDate.now()` / `ZoneId.systemDefault()` 做记录时间换算，格式化留在 UI。
+14. **记录编辑器**：14 字段目录 / 顺序 / 设置键只由 `domain/RecordEditor.kt` 的 `FormField` 定义；中文标签与卡片图标只在 `ui/record/RecordFieldUi.kt` 定义一次（表单 / 简化输入 / 详情共用）；草稿状态、可见性（≥2）、幽灵项合并、图标推导、照片上限、`RecordForm` ↔ `RecordDraft` 转换只由 `RecordEditor` 定义；页面与 ViewModel 只做 adapter，不再手写字段清单或标签。
 
 ## 3. 代码地图（改哪里）
 
@@ -61,7 +67,9 @@
 | 统计范围加载 | `data/db/StatsDao.kt`、`data/repo/StatsRepository.kt` |
 | 本地时间 / 期间窗口 / 时钟 seam | `domain/LocalTime.kt`、`di/TimeModule.kt` |
 | 记录时刻 UI 格式化 | `ui/component/RecordTimeFormat.kt` |
-| 记录保存 / 详情 / 编辑幽灵项 | `data/repo/RecordRepository.kt`、`ui/record/RecordDetailViewModel.kt`、`AddRecordViewModel.kt` |
+| 记录字段目录 / 草稿 / 可见性 / 图标 / 幽灵项 / 表单 ↔ 草稿 | `domain/RecordEditor.kt`、`ui/record/RecordFieldUi.kt` |
+| 记录表单 / 详情渲染 | `ui/record/AddRecordScreen.kt`、`RecordDetailScreen.kt`、`AddRecordViewModel.kt` |
+| 记录保存 / 读取 / 详情 | `data/repo/RecordRepository.kt`、`ui/record/RecordDetailViewModel.kt` |
 | 列表 / 日历展示名 + solo 推导 | `data/db/Daos.kt` 的 `RecordDao` 查询与 `RecordListRow` / `CalendarEntry` |
 | 字典 / 伴侣改名同步 | `DictionaryRepository.kt`、`PartnerRepository.kt`（调 `HistoryTruth.sync*`；`observeFilterable` 是筛选选项唯一来源） |
 | 数据库 | `data/db/{Entities,Daos,AppDatabase,Seed,StatsDao}.kt`、`app/schemas/.../8.json` |
@@ -87,7 +95,7 @@ $env:ANDROID_SERIAL = "emulator-5554"
 .\gradlew.bat connectedDebugAndroidTest -PwithX86 --console=plain
 ```
 
-- 本次结果：JVM 184/184（21 suites）、仪器 128/128（模拟器）、`assembleDebug`、`lintDebug` 通过。
+- 本次结果：JVM 208/208（22 suites）、仪器 130/130（模拟器）、`assembleDebug`、`lintDebug` 通过（0 errors / 39 warnings）。
 - 模拟器如果装过 release 签名包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`：先 `adb -s emulator-5554 uninstall com.mysecret.intimatetracker`；**不要卸载真机 24129PN74C 上的 release 包**（会清数据）。
 - 后续重新引入 schema 迁移时：必须补 `MigrationTest`、导出新 schema，并跑旧基线覆盖安装验证。
 
@@ -100,6 +108,7 @@ $env:ANDROID_SERIAL = "emulator-5554"
 | 写入绕过 | 直接改父行（DAO / SQL）不会同步 label，历史展示保持旧 label；所有写入 / 改名必须走 repository / `HistoryTruth`。新增写入口时补测试。 |
 | 统计口径变化 | 已删 / 已归档伴侣现在计入伴侣人数与排行（无筛选时也计入）；彻底删除不计入；多选只筛选记录，命中记录里关联的仍存在伴侣都计入。改统计 UI / 测试前先读 `ARCHITECTURE.md` §5。 |
 | 本地时间 / DST | 记录时间一律走 `LocalTime`（日终 = 次日本地 00:00 - 1ms，不假设 24 小时）；自订比较上一区间按相同本地日数；不要再直接 `LocalDate.now()` / `ZoneId.systemDefault()` / 固定 `86_400_000` 做记录时间窗或 DatePicker 桥接。 |
+| 记录编辑器 | 字段顺序 / 标签 / 图标走 `FormField` + `RecordFieldUi`（穷举 `when`），不要再在页面里手写字段清单或标签；表单规则走 `RecordEditor`；`SettingsRepository.setFieldVisible` 在互斥区内校验 ≥2；`RecordDraft` 在 `domain`（不再有 `data.repo.RecordDraft`）；`loadDraft.notes` 保留可空原值、`toForm` 还原 `""`。 |
 | 备份版本 | 恢复只接受 `user_version == 8`；旧备份 `TooOld`，更新备份 `TooNew`。v8 之后恢复迁移能力前不要放宽。 |
 | 无迁移测试 | 当前没有 `MigrationTest`；未来第一次 v8→v9 改动前先恢复迁移链与测试。 |
 | 模拟器 | 需 `-PwithX86`；release/debug 签名冲突见上。运行仪器测试前确认 `ANDROID_SERIAL=emulator-5554`。 |
@@ -113,14 +122,15 @@ $env:ANDROID_SERIAL = "emulator-5554"
 - [x] 历史真相 module：label 即真相、写入 / 改名同步、读取标记、统计直读 label、幽灵项与详情 adapter。
 - [x] 和谁选择 / 统计报告：`WhoSelection` 统一三页筛选与裁剪；删除 `record.is_solo` 并重生成 v8 schema；`StatsDao` 3 条范围查询 + 纯 `StatsReport`；共享 `WhoFilterSection`；已删 / 已归档计入伴侣人数与排行。
 - [x] 本地时间 module / 时钟 seam：`LocalTime` 统一 epoch ↔ 本地日期、日/月/自订范围、6 种期间与上一区间、DatePicker UTC 桥接；`StatisticsViewModel` 不再私藏时间窗；`RecordClock` 删除；各展示面与格式化迁移；`LocalTimeTest` / `RecordTimeFormatTest`；ADR-0004 + 文档同步。
-- [x] 全量验证：JVM 184/184、仪器 128/128、`assembleDebug`、`lintDebug`；文档同步 ADR-0003 / ADR-0004 / ARCHITECTURE / GLOSSARY / README / DB_MIGRATION / HISTORY。
-- [ ] 其余架构候选：记录表单 / 备份媒体（04–05 按评审顺序逐个确认口径、设计、实施；不要假设保留旧 UX）。
+- [x] 记录编辑器 module：`RecordEditor` 拥有字段目录 / `RecordForm` / `RecordDraft` / 可见性 ≥2 / 幽灵项合并 / 图标推导 / 双向转换；`RecordFieldUi` 收拢标签与图标；表单 / 简化输入 / 详情按目录渲染；`RecordEditorTest`；ADR-0005 + 文档同步。
+- [x] 全量验证（04 完成时）：JVM 208/208、仪器 130/130、`assembleDebug`、`lintDebug`、模拟器 UI 冒烟；文档同步 ADR-0005 / ARCHITECTURE / GLOSSARY / README / HISTORY。
+- [ ] 剩余架构候选：备份媒体（05；先按评审与用户确认关键口径、设计、实施；调研已完成）。
 - [ ] 发版前：确定新版本号（DB v8 是破坏性基线变更）、更新 `CHANGELOG.md`、在 `docs/HISTORY.md` 记录本轮架构转折、真机清数据后验证。
 - [ ] 生物识别成功路径补一次真机验证。
 
 ## 7. 文档维护
 
-- 历史真相 / label / 和谁选择 / 统计口径：`ARCHITECTURE.md`、`README.md`、`GLOSSARY.md`、`TASK_STATE.md`。
-- 不可逆决策：`docs/adr/`；新增 / 推翻 ADR 必须显式记录（0003 和谁选择 / 统计报告；0004 本地时间 / 时钟 seam）。
+- 历史真相 / label / 和谁选择 / 统计口径 / 记录编辑器：`ARCHITECTURE.md`、`README.md`、`GLOSSARY.md`、`TASK_STATE.md`。
+- 不可逆决策：`docs/adr/`；新增 / 推翻 ADR 必须显式记录（0003 和谁选择 / 统计报告；0004 本地时间 / 时钟 seam；0005 记录编辑器 module）。
 - 数据库基线 / 后续迁移：`docs/DB_MIGRATION.md` + 导出 schema。
 - 每个发布版本：`CHANGELOG.md`；重大版本 / 架构转折：`docs/HISTORY.md`。

@@ -1,38 +1,20 @@
 package com.mysecret.intimatetracker.data.repo
 
-import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.db.SettingsDao
 import com.mysecret.intimatetracker.data.db.SettingEntity
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
+import com.mysecret.intimatetracker.domain.FormField
+import com.mysecret.intimatetracker.domain.RecordEditor
 import com.mysecret.intimatetracker.domain.RhythmSettings
 import com.mysecret.intimatetracker.domain.ThemeMode
 import com.mysecret.intimatetracker.domain.ThemePrefs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
-
-/** 记录表单中可被「简化输入」隐藏的 14 个字段（顺序即表单顺序）。 */
-enum class FormField(val key: String, val labelRes: Int) {
-    ICON("icon", R.string.record_icon),
-    PHOTO("photo", R.string.record_photo),
-    PARTNER("partner", R.string.partner_title),
-    INITIATOR("initiator", R.string.record_initiator),
-    DURATION("duration", R.string.record_duration),
-    SATISFACTION("satisfaction", R.string.record_satisfaction),
-    SEX_TYPE("sexType", R.string.record_type),
-    TOY("toy", R.string.dict_toy),
-    LOCATION("location", R.string.dict_location),
-    POSITION("position", R.string.dict_position),
-    PROTECTION("protection", R.string.record_protection),
-    MY_ORGASM("myOrgasm", R.string.record_my_orgasm),
-    PARTNER_ORGASM("partnerOrgasm", R.string.record_partner_orgasm),
-    NOTES("notes", R.string.record_notes),
-    ;
-
-    val settingKey: String get() = "form.field.$key.visible"
-}
 
 @Singleton
 class SettingsRepository @Inject constructor(
@@ -40,9 +22,11 @@ class SettingsRepository @Inject constructor(
     private val syncScheduler: SyncTrigger,
 ) {
 
+    /** 简化输入可见性的写入互斥区：连续快速切换时仍按最新值校验 ≥2 规则。 */
+    private val visibilityMutex = Mutex()
+
     fun observeFormVisibility(): Flow<Map<FormField, Boolean>> = dao.observeAll().map { settings ->
-        val map = settings.associate { it.key to it.value }
-        FormField.entries.associateWith { field -> map[field.settingKey] != "false" }
+        RecordEditor.visibilityFromSettings(settings.associate { it.key to it.value })
     }
 
 
@@ -105,10 +89,26 @@ class SettingsRepository @Inject constructor(
         put(ThemePrefs.KEY_DYNAMIC, enabled.toString())
     }
 
-    suspend fun setFieldVisible(field: FormField, visible: Boolean) =
+    /**
+     * 简化输入开关的持久化入口：在互斥区内读取当前可见性并套用 module 的 ≥2 规则，
+     * 即使调用方基于过期快照连续隐藏，也不会把库写成少于 2 个字段可见。
+     *
+     * @return 是否真正写入；被规则拒绝或状态未变化时返回 false。
+     */
+    suspend fun setFieldVisible(field: FormField, visible: Boolean): Boolean = visibilityMutex.withLock {
+        val current = currentVisibility()
+        val next = RecordEditor.setVisible(current, field, visible)
+        if (next == current) return@withLock false
         put(field.settingKey, visible.toString())
+        true
+    }
 
-    suspend fun visibleCount(): Int = FormField.entries.count { dao.get(it.settingKey) != "false" }
+    suspend fun visibleCount(): Int = RecordEditor.visibleCount(currentVisibility())
+
+    private suspend fun currentVisibility(): Map<FormField, Boolean> {
+        val settings = dao.observeAll().first().associate { it.key to it.value }
+        return RecordEditor.visibilityFromSettings(settings)
+    }
 
     /** 设置也要触发备份，否则「只改设置」永远不会上传新快照。 */
     private suspend fun put(key: String, value: String) {

@@ -25,17 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.MeetingRoom
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Category
-import androidx.compose.material.icons.outlined.Accessibility
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.PeopleAlt
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -57,7 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -68,6 +56,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import coil3.compose.AsyncImage
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.db.RecordEntity
+import com.mysecret.intimatetracker.domain.FormField
 import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.model.Initiator
 import com.mysecret.intimatetracker.domain.model.Protection
@@ -137,124 +126,95 @@ fun RecordDetailScreen(
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // 顺序与新增/编辑记录表单保持一致：
-                // 照片 → 伴侣 → 主动方 → 时长 → 满意度 → 类型 → 情趣用品 → 地点 → 姿势 → 防护 → 高潮 → 备注
-                if (current.photos.isNotEmpty()) {
-                    item {
-                        EntranceCard {
-                            PhotoCard(
-                                Icons.Outlined.Image,
-                                current.photos,
-                                onDelete = { photo -> confirmDeletePhoto = photo },
-                                onClick = { index -> viewerIndex = index },
-                            )
+                // 顺序跟随字段目录（RecordEditor.kt 的 FormField）：图标不是详情内容，跳过。
+                val record = current.record
+                FormField.entries.forEach { field ->
+                    when (field) {
+                        FormField.ICON -> Unit
+                        FormField.PHOTO -> if (current.photos.isNotEmpty()) item(key = field.key) {
+                            EntranceCard {
+                                PhotoCard(
+                                    field = field,
+                                    photos = current.photos,
+                                    onDelete = { photo -> confirmDeletePhoto = photo },
+                                    onClick = { index -> viewerIndex = index },
+                                )
+                            }
                         }
-                    }
-                }
-                current.partners.takeIf { it.isNotEmpty() }?.let { values ->
-                    item {
-                        EntranceCard {
-                            ChipCard(Icons.Outlined.PeopleAlt, stringResource(R.string.partner_title), values)
+                        FormField.PARTNER -> current.partners.takeIf { it.isNotEmpty() }?.let { values ->
+                            item(key = field.key) {
+                                EntranceCard { ChipCard(field, values) }
+                            }
                         }
-                    }
-                }
-                current.record.initiator?.let { initiator ->
-                    item {
-                        EntranceCard {
-                            ValueCard(
-                                icon = Icons.Outlined.MeetingRoom,
-                                label = stringResource(R.string.record_initiator),
-                                value = when (initiator) {
-                                    Initiator.ME -> stringResource(R.string.initiator_me)
-                                    Initiator.PARTNER -> stringResource(R.string.initiator_partner)
-                                    Initiator.BOTH -> stringResource(R.string.initiator_both)
-                                    Initiator.NATURAL -> stringResource(R.string.initiator_natural)
-                                },
-                            )
+                        FormField.INITIATOR -> record.initiator?.let { initiator ->
+                            item(key = field.key) {
+                                EntranceCard {
+                                    ValueCard(
+                                        field = field,
+                                        value = when (initiator) {
+                                            Initiator.ME -> stringResource(R.string.initiator_me)
+                                            Initiator.PARTNER -> stringResource(R.string.initiator_partner)
+                                            Initiator.BOTH -> stringResource(R.string.initiator_both)
+                                            Initiator.NATURAL -> stringResource(R.string.initiator_natural)
+                                        },
+                                    )
+                                }
+                            }
                         }
-                    }
-                }
-                current.record.durationMinutes?.let { minutes ->
-                    item {
-                        EntranceCard {
-                            ValueCard(Icons.Outlined.Schedule, stringResource(R.string.record_duration), "$minutes 分钟")
+                        FormField.DURATION -> record.durationMinutes?.let { minutes ->
+                            item(key = field.key) {
+                                EntranceCard { ValueCard(field, "$minutes 分钟") }
+                            }
                         }
-                    }
-                }
-                current.record.satisfaction?.let { stars ->
-                    item {
-                        EntranceCard { StarsCard(Icons.Outlined.StarBorder, stars) }
-                    }
-                }
-                current.types.takeIf { it.isNotEmpty() }?.let { values ->
-                    item {
-                        EntranceCard {
-                            ChipCard(Icons.Outlined.SwapHoriz, stringResource(R.string.record_type), values)
+                        FormField.SATISFACTION -> record.satisfaction?.let { stars ->
+                            item(key = field.key) {
+                                EntranceCard { StarsCard(field, stars) }
+                            }
                         }
-                    }
-                }
-                current.toys.takeIf { it.isNotEmpty() }?.let { values ->
-                    item {
-                        EntranceCard {
-                            ChipCard(Icons.Outlined.Category, stringResource(R.string.dict_toy), values)
+                        FormField.SEX_TYPE -> current.types.takeIf { it.isNotEmpty() }?.let { values ->
+                            item(key = field.key) {
+                                EntranceCard { ChipCard(field, values) }
+                            }
                         }
-                    }
-                }
-                current.locations.takeIf { it.isNotEmpty() }?.let { values ->
-                    item {
-                        EntranceCard {
-                            ChipCard(Icons.Outlined.LocationOn, stringResource(R.string.dict_location), values)
+                        FormField.TOY -> current.toys.takeIf { it.isNotEmpty() }?.let { values ->
+                            item(key = field.key) {
+                                EntranceCard { ChipCard(field, values) }
+                            }
                         }
-                    }
-                }
-                current.positions.takeIf { it.isNotEmpty() }?.let { values ->
-                    item {
-                        EntranceCard {
-                            ChipCard(Icons.Outlined.Accessibility, stringResource(R.string.dict_position), values)
+                        FormField.LOCATION -> current.locations.takeIf { it.isNotEmpty() }?.let { values ->
+                            item(key = field.key) {
+                                EntranceCard { ChipCard(field, values) }
+                            }
                         }
-                    }
-                }
-                current.record.protectionUsed?.let { protection ->
-                    item {
-                        EntranceCard {
-                            ValueCard(
-                                icon = Icons.Outlined.Shield,
-                                label = stringResource(R.string.record_protection),
-                                value = when (protection) {
-                                    Protection.YES -> stringResource(R.string.protection_yes)
-                                    Protection.NO -> stringResource(R.string.protection_no)
-                                    Protection.UNKNOWN -> stringResource(R.string.protection_unknown)
-                                },
-                            )
+                        FormField.POSITION -> current.positions.takeIf { it.isNotEmpty() }?.let { values ->
+                            item(key = field.key) {
+                                EntranceCard { ChipCard(field, values) }
+                            }
                         }
-                    }
-                }
-                if (current.record.myOrgasmCount > 0) {
-                    item {
-                        EntranceCard {
-                            ValueCard(
-                                icon = Icons.Outlined.FavoriteBorder,
-                                label = stringResource(R.string.record_my_orgasm),
-                                value = current.record.myOrgasmCount.toString(),
-                            )
+                        FormField.PROTECTION -> record.protectionUsed?.let { protection ->
+                            item(key = field.key) {
+                                EntranceCard {
+                                    ValueCard(
+                                        field = field,
+                                        value = when (protection) {
+                                            Protection.YES -> stringResource(R.string.protection_yes)
+                                            Protection.NO -> stringResource(R.string.protection_no)
+                                            Protection.UNKNOWN -> stringResource(R.string.protection_unknown)
+                                        },
+                                    )
+                                }
+                            }
                         }
-                    }
-                }
-                if (current.record.partnerOrgasmCount > 0) {
-                    item {
-                        EntranceCard {
-                            ValueCard(
-                                icon = Icons.Outlined.FavoriteBorder,
-                                label = stringResource(R.string.record_partner_orgasm),
-                                value = current.record.partnerOrgasmCount.toString(),
-                            )
+                        FormField.MY_ORGASM -> if (record.myOrgasmCount > 0) item(key = field.key) {
+                            EntranceCard { ValueCard(field, record.myOrgasmCount.toString()) }
                         }
-                    }
-                }
-                current.record.notes?.takeIf { it.isNotBlank() }?.let { notes ->
-                    item {
-                        EntranceCard {
-                            ValueCard(Icons.Outlined.Menu, stringResource(R.string.record_notes), notes)
+                        FormField.PARTNER_ORGASM -> if (record.partnerOrgasmCount > 0) item(key = field.key) {
+                            EntranceCard { ValueCard(field, record.partnerOrgasmCount.toString()) }
+                        }
+                        FormField.NOTES -> record.notes?.takeIf { it.isNotBlank() }?.let { notes ->
+                            item(key = field.key) {
+                                EntranceCard { ValueCard(field, notes) }
+                            }
                         }
                     }
                 }
@@ -356,9 +316,10 @@ private fun EntranceCard(content: @Composable () -> Unit) {
     }
 }
 
-/** 详情页统一卡片外壳：expressive 大圆角 + surfaceContainer 容器 + 强调标题。 */
+/** 详情页统一卡片外壳：expressive 大圆角 + surfaceContainer 容器 + 强调标题；标签与图标来自字段目录。 */
 @Composable
-private fun DetailCard(title: IconTitle, content: @Composable () -> Unit) {    Card(
+private fun DetailCard(field: FormField, content: @Composable () -> Unit) {
+    Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -367,14 +328,14 @@ private fun DetailCard(title: IconTitle, content: @Composable () -> Unit) {    C
         Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = title.icon,
+                    imageVector = field.icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(22.dp),
                 )
                 Spacer(Modifier.size(10.dp))
                 Text(
-                    text = title.label,
+                    text = field.title(),
                     style = MaterialTheme.typography.titleMediumEmphasized,
                 )
             }
@@ -384,19 +345,16 @@ private fun DetailCard(title: IconTitle, content: @Composable () -> Unit) {    C
     }
 }
 
-/** 图标 + 标题：详情卡片头部统一使用。 */
-private data class IconTitle(val icon: ImageVector, val label: String)
-
 @Composable
-private fun ValueCard(icon: ImageVector, label: String, value: String) {
-    DetailCard(IconTitle(icon, label)) {
+private fun ValueCard(field: FormField, value: String) {
+    DetailCard(field) {
         Text(text = value, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
 @Composable
-private fun ChipCard(icon: ImageVector, label: String, values: List<String>) {
-    DetailCard(IconTitle(icon, label)) {
+private fun ChipCard(field: FormField, values: List<String>) {
+    DetailCard(field) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             values.take(3).forEach { value ->
                 AssistChip(onClick = {}, label = { Text(value) })
@@ -406,8 +364,8 @@ private fun ChipCard(icon: ImageVector, label: String, values: List<String>) {
 }
 
 @Composable
-private fun StarsCard(icon: ImageVector, stars: Int) {
-    DetailCard(IconTitle(icon, stringResource(R.string.record_satisfaction))) {
+private fun StarsCard(field: FormField, stars: Int) {
+    DetailCard(field) {
         Row {
             repeat(5) { index ->
                 Icon(
@@ -427,13 +385,13 @@ private fun StarsCard(icon: ImageVector, stars: Int) {
 
 @Composable
 private fun PhotoCard(
-    icon: ImageVector,
+    field: FormField,
     photos: List<com.mysecret.intimatetracker.data.db.PhotoEntity>,
     onDelete: (com.mysecret.intimatetracker.data.db.PhotoEntity) -> Unit,
     onClick: (Int) -> Unit,
 ) {
     val context = LocalContext.current
-    DetailCard(IconTitle(icon, stringResource(R.string.record_photo))) {
+    DetailCard(field) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             itemsIndexed(photos, key = { _, photo -> photo.id }) { index, photo ->
                 val interactionSource = remember { MutableInteractionSource() }

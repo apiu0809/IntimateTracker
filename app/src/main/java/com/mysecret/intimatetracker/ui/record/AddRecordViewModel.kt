@@ -9,53 +9,35 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mysecret.intimatetracker.data.db.PartnerEntity
 import com.mysecret.intimatetracker.data.db.PhotoEntity
-import com.mysecret.intimatetracker.data.db.RecordLinkRow
-import com.mysecret.intimatetracker.data.repo.DictionaryItem
-import com.mysecret.intimatetracker.data.repo.FormField
 import com.mysecret.intimatetracker.data.repo.DictionaryRepository
 import com.mysecret.intimatetracker.data.repo.PartnerRepository
 import com.mysecret.intimatetracker.data.repo.PhotoRepository
-import com.mysecret.intimatetracker.data.repo.SettingsRepository
-import com.mysecret.intimatetracker.data.repo.RecordDraft
 import com.mysecret.intimatetracker.data.repo.RecordRepository
+import com.mysecret.intimatetracker.data.repo.SettingsRepository
+import com.mysecret.intimatetracker.domain.DictionaryOption
+import com.mysecret.intimatetracker.domain.EditorLink
+import com.mysecret.intimatetracker.domain.FormField
 import com.mysecret.intimatetracker.domain.LocalTime
-import com.mysecret.intimatetracker.domain.RecordIcons
+import com.mysecret.intimatetracker.domain.PartnerOption
+import com.mysecret.intimatetracker.domain.RecordEditor
+import com.mysecret.intimatetracker.domain.RecordForm
 import com.mysecret.intimatetracker.domain.model.DictionaryKind
-import com.mysecret.intimatetracker.domain.model.Initiator
-import com.mysecret.intimatetracker.domain.model.Protection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-private const val MAX_PHOTOS = 3
-
-/** 幽灵选项（父行已彻底删除）用这个 deletedAt 标记为不可选；展示上仍只显示名字。 */
-private const val GHOST_DELETED_AT = 0L
-
-private const val KIND_PARTNER = "partner"
-
-data class RecordForm(
-    val timestamp: Long = System.currentTimeMillis(),
-    val icon: String? = "🔥",
-    val durationMinutes: Int? = null,
-    val satisfaction: Int = 0,
-    val initiator: Initiator? = null,
-    val protection: Protection? = null,
-    val myOrgasm: Int = 0,
-    val partnerOrgasm: Int = 0,
-    val notes: String = "",
-    val partnerIds: Set<String> = emptySet(),
-    val sexTypeIds: Set<String> = emptySet(),
-    val positionIds: Set<String> = emptySet(),
-    val toyIds: Set<String> = emptySet(),
-    val locationIds: Set<String> = emptySet(),
-)
-
+/**
+ * 记录编辑表单的 adapter：把仓库 / 设置的数据流接到 [RecordEditor]，把用户操作委托给 module。
+ *
+ * 字段目录、草稿状态、可见性规则、幽灵项合并、图标推导与表单 ↔ 草稿转换都在
+ * [RecordEditor]；这里只持有 Compose 状态、加载选项与保存 / 删照片等副作用。
+ */
 @HiltViewModel
 class AddRecordViewModel @Inject constructor(
     private val records: RecordRepository,
@@ -69,25 +51,17 @@ class AddRecordViewModel @Inject constructor(
 
     private val recordId: String? = savedStateHandle.get<String>("recordId")?.takeIf { it.isNotBlank() }
 
-    /** 用户手动点过图标后不再自动覆盖。 */
-    private var iconManual = false
-
     val isEditing: Boolean = recordId != null
 
-    var form by mutableStateOf(RecordForm(timestamp = time.now()))
+    var form by mutableStateOf(RecordEditor.newForm(time.now()))
         private set
 
-    /**
-     * 表单顶部的图标预览。
-     *
-     * 和列表同一口径：没手选图标时，单人也显示 🖐️，避免「保存前是空、保存后突然出现」。
-     * 只用于预览，不写回 [RecordForm.icon]——否则以后加伴侣还会留着这枚图标。
-     */
+    /** 表单顶部的图标预览（与列表同一口径；不写回表单）。 */
     val previewIcon: String?
-        get() = form.icon ?: if (form.partnerIds.isEmpty()) RecordIcons.SOLO_ICON else null
+        get() = RecordEditor.previewIcon(form)
 
     val visibility = settingsRepository.observeFormVisibility()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FormField.entries.associateWith { true })
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RecordEditor.defaultVisibility())
 
     var saving by mutableStateOf(false)
         private set
@@ -110,24 +84,7 @@ class AddRecordViewModel @Inject constructor(
         if (recordId != null) {
             viewModelScope.launch { existingPhotos = photos.photosFor(recordId) }
             viewModelScope.launch {
-                records.loadDraft(recordId)?.let { draft ->
-                    form = RecordForm(
-                        timestamp = draft.timestamp,
-                        icon = draft.icon,
-                        durationMinutes = draft.durationMinutes,
-                        satisfaction = draft.satisfaction ?: 0,
-                        initiator = draft.initiator,
-                        protection = draft.protection,
-                        myOrgasm = draft.myOrgasmCount,
-                        partnerOrgasm = draft.partnerOrgasmCount,
-                        notes = draft.notes.orEmpty(),
-                        partnerIds = draft.partnerIds.toSet(),
-                        sexTypeIds = draft.sexTypeIds.toSet(),
-                        positionIds = draft.positionIds.toSet(),
-                        toyIds = draft.toyIds.toSet(),
-                        locationIds = draft.locationIds.toSet(),
-                    )
-                }
+                records.loadDraft(recordId)?.let { draft -> form = RecordEditor.toForm(draft) }
             }
         }
     }
@@ -136,31 +93,23 @@ class AddRecordViewModel @Inject constructor(
      * 本记录已有的关联（含父行已经被彻底删除的历史 id）。
      *
      * 父行物理删除后，[PartnerRepository.observeAllHistory] / 字典列表里都不会再有它，
-     * 但这条记录仍然「选中」着它——用关联 label 补一个幽灵选项，保证选中状态可见、可取消，
-     * 保存时也不会把关联丢掉。
+     * 但这条记录仍然「选中」着它——由 [RecordEditor] 用关联 label 补一个幽灵选项，
+     * 保证选中状态可见、可取消，保存时也不会把关联丢掉。
      */
-    private val links: Flow<List<RecordLinkRow>> =
-        recordId?.let { records.observeLinks(it) } ?: flowOf(emptyList())
-
-    // 编辑记录时按历史展示：含已删与已归档，界面只显示「当前可用 + 已被本记录选中」的项
-    val partners = combine(partnerRepository.observeAllHistory(), links) { all, rows ->
-        val known = all.mapTo(HashSet()) { it.id }
-        all + rows.asSequence()
-            .filter { it.kind == KIND_PARTNER && it.linkId !in known && !it.label.isNullOrBlank() }
-            .map {
-                PartnerEntity(
-                    id = it.linkId,
-                    name = it.label.orEmpty(),
-                    deletedAt = GHOST_DELETED_AT,
-                    createdAt = 0L,
-                    updatedAt = 0L,
-                )
+    private val links: Flow<List<EditorLink>> =
+        recordId?.let { id ->
+            records.observeLinks(id).map { rows ->
+                rows.map { EditorLink(kind = it.kind, id = it.linkId, label = it.label) }
             }
-            .toList()
+        } ?: flowOf(emptyList())
+
+    // 编辑记录时按历史展示：含已删与已归档；界面只显示「当前可用 + 已被本记录选中」的项
+    val partners = combine(partnerRepository.observeAllHistory(), links) { all, rows ->
+        RecordEditor.mergePartnerOptions(all.map { it.toOption() }, rows)
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        partnerRepository.cachedActive(),
+        partnerRepository.cachedActive().map { it.toOption() },
     )
 
     val sexTypes = dictionaryOptions(DictionaryKind.SEX_TYPE)
@@ -173,25 +122,30 @@ class AddRecordViewModel @Inject constructor(
 
     private fun dictionaryOptions(kind: DictionaryKind) =
         combine(dictionaryRepository.observeIncludingDeleted(kind), links) { all, rows ->
-            val known = all.mapTo(HashSet()) { it.id }
-            all + rows.asSequence()
-            .filter { it.kind == kind.key && it.linkId !in known && !it.label.isNullOrBlank() }
-                .map { DictionaryItem(id = it.linkId, name = it.label.orEmpty(), deleted = true) }
-                .toList()
+            RecordEditor.mergeDictionaryOptions(
+                items = all.map { DictionaryOption(id = it.id, name = it.name, deleted = it.deleted) },
+                links = rows,
+                kind = kind.key,
+            )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** 返回是否全部接收；超出的部分被丢弃，调用方据此提示。 */
     fun addUris(uris: List<Uri>): Boolean {
         // 每条记录最多 3 张照片
-        val room = (MAX_PHOTOS - existingPhotos.size - pendingUris.size).coerceAtLeast(0)
-        val accepted = uris.take(room)
+        val accepted = uris.take(RecordEditor.photoRoom(existingPhotos.size, pendingUris.size))
         pendingUris = pendingUris + accepted
         return accepted.size == uris.size
     }
 
-    /** 简化输入：至少保留 2 个字段可见。 */
+    /**
+     * 简化输入：至少保留 2 个字段可见。
+     *
+     * 规则在 [RecordEditor.setVisible]；这里先按当前快照挡掉无变化 / 必被拒绝的切换，
+     * 落库时 [SettingsRepository.setFieldVisible] 会在互斥区内再次校验，快速连点也不会少于 2 项。
+     */
     fun setFieldVisible(field: FormField, visible: Boolean) {
-        if (!visible && visibility.value.count { it.value } <= 2) return
+        val current = visibility.value
+        if (RecordEditor.setVisible(current, field, visible) == current) return
         viewModelScope.launch {
             settingsRepository.setFieldVisible(field, visible)
         }
@@ -202,27 +156,11 @@ class AddRecordViewModel @Inject constructor(
     }
 
     fun setIcon(icon: String) {
-        iconManual = true
-        update { it.copy(icon = icon) }
+        update { RecordEditor.withIcon(it, icon) }
     }
 
     fun setSatisfaction(stars: Int) {
-        update { autoIcon(it.copy(satisfaction = stars)) }
-    }
-
-    /** 依据已选类型 / 星级推导图标，用户手动选过则保持原样。 */
-    private fun autoIcon(next: RecordForm): RecordForm {
-        if (iconManual) return next
-        val names = next.sexTypeIds.mapNotNull { id ->
-            sexTypes.value.firstOrNull { it.id == id }?.name
-        }
-        val derived = names.firstNotNullOfOrNull { RecordIcons.TYPE_ICONS[it] }
-            ?: when (next.satisfaction) {
-                5 -> RecordIcons.SATISFACTION_FIVE
-                4 -> RecordIcons.SATISFACTION_FOUR
-                else -> null
-            }
-        return if (derived != null) next.copy(icon = derived) else next
+        update { RecordEditor.withSatisfaction(it, stars, ::typeName) }
     }
 
     fun togglePartner(id: String) = update {
@@ -231,7 +169,7 @@ class AddRecordViewModel @Inject constructor(
     }
 
     fun toggleSexType(id: String) = update {
-        autoIcon(it.copy(sexTypeIds = if (id in it.sexTypeIds) it.sexTypeIds - id else it.sexTypeIds + id))
+        RecordEditor.withSexType(it, id, ::typeName)
     }
 
     fun togglePosition(id: String) = update {
@@ -260,25 +198,7 @@ class AddRecordViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val current = form
-                val savedId = records.save(
-                    RecordDraft(
-                        id = recordId,
-                        timestamp = current.timestamp,
-                        icon = current.icon,
-                        durationMinutes = current.durationMinutes,
-                        satisfaction = current.satisfaction.takeIf { it > 0 },
-                        initiator = current.initiator,
-                        protection = current.protection,
-                        myOrgasmCount = current.myOrgasm,
-                        partnerOrgasmCount = current.partnerOrgasm,
-                        notes = current.notes,
-                        partnerIds = current.partnerIds.toList(),
-                        sexTypeIds = current.sexTypeIds.toList(),
-                        positionIds = current.positionIds.toList(),
-                        toyIds = current.toyIds.toList(),
-                        locationIds = current.locationIds.toList(),
-                    ),
-                )
+                val savedId = records.save(RecordEditor.toDraft(current, recordId))
                 var photoWarning: String? = null
                 if (pendingUris.isNotEmpty()) {
                     val attempted = pendingUris.size
@@ -301,4 +221,15 @@ class AddRecordViewModel @Inject constructor(
             }
         }
     }
+
+    /** 性爱类型 id → 名称（自动图标按类型名映射；含已删 / 已彻底删除类型的历史 label）。 */
+    private fun typeName(id: String): String? = sexTypes.value.firstOrNull { it.id == id }?.name
 }
+
+private fun PartnerEntity.toOption(): PartnerOption = PartnerOption(
+    id = id,
+    name = name,
+    deleted = deletedAt != null,
+    archived = isArchived,
+    avatarPath = avatarPath,
+)

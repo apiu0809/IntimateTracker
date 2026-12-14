@@ -16,7 +16,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,40 +25,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Tune
-import com.mysecret.intimatetracker.data.db.PartnerEntity
-import com.mysecret.intimatetracker.data.repo.DictionaryItem
-import com.mysecret.intimatetracker.domain.partnerDisplayName
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Accessibility
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.Category
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.MeetingRoom
-import androidx.compose.material.icons.outlined.PeopleAlt
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Mood
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -77,23 +60,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.mysecret.intimatetracker.R
-import com.mysecret.intimatetracker.data.repo.FormField
+import com.mysecret.intimatetracker.domain.FormField
 import com.mysecret.intimatetracker.domain.LocalTime
+import com.mysecret.intimatetracker.domain.PartnerOption
+import com.mysecret.intimatetracker.domain.RecordEditor
 import com.mysecret.intimatetracker.domain.model.Initiator
 import com.mysecret.intimatetracker.domain.model.Protection
+import com.mysecret.intimatetracker.domain.partnerDisplayName
 import com.mysecret.intimatetracker.ui.component.AppBottomSheet
 import com.mysecret.intimatetracker.ui.component.DateTimePickerDialog
 import com.mysecret.intimatetracker.ui.component.FormSelectField
@@ -125,7 +111,6 @@ fun AddRecordScreen(
 ) {
     val form = viewModel.form
     val visibility by viewModel.visibility.collectAsStateWithLifecycle()
-    val show: (FormField) -> Boolean = { field -> visibility[field] ?: true }
     val context = LocalContext.current
     var showSimplified by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -139,6 +124,13 @@ fun AddRecordScreen(
     val time = remember { LocalTime.system() }
 
     val unsetLabel = stringResource(R.string.common_unset)
+    // 字段顺序 / 可见性与历史选项由 RecordEditor 决定；这里只按目录渲染。
+    val visibleFields = RecordEditor.visibleFields(visibility)
+    val partnerOptions = RecordEditor.visiblePartnerOptions(partners, form.partnerIds)
+    val sexTypeOptions = RecordEditor.visibleDictionaryOptions(sexTypes, form.sexTypeIds)
+    val positionOptions = RecordEditor.visibleDictionaryOptions(positions, form.positionIds)
+    val toyOptions = RecordEditor.visibleDictionaryOptions(toys, form.toyIds)
+    val locationOptions = RecordEditor.visibleDictionaryOptions(locations, form.locationIds)
     var showMomentPicker by remember { mutableStateOf(false) }
     var showEmojiPicker by remember { mutableStateOf(false) }
 
@@ -195,231 +187,211 @@ fun AddRecordScreen(
             contentPadding = PaddingValues(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (show(FormField.ICON)) item {
-                FormCard(stringResource(R.string.record_icon), Icons.Outlined.Mood) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable { showEmojiPicker = true },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = viewModel.previewIcon ?: "—",
-                            style = MaterialTheme.typography.headlineSmall,
-                        )
-                        Text(
-                            text = "自定义",
-                            color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                }
-            }
-
-            if (show(FormField.PHOTO)) item {
-                FormCard(stringResource(R.string.record_photo), Icons.Outlined.Image) {
-                    val context = LocalContext.current
-                    val picker = rememberLauncherForActivityResult(
-                        ActivityResultContracts.PickMultipleVisualMedia(9),
-                    ) { uris ->
-                        if (uris.isNotEmpty() && !viewModel.addUris(uris)) showPhotoLimit = true
-                    }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(viewModel.existingPhotos) { photo ->
-                            AsyncImage(
-                                model = File(context.filesDir, photo.relPath),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)).animateItem(),
-                            )
-                        }
-                        items(viewModel.pendingUris) { uri ->
-                            AsyncImage(
-                                model = uri,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)).animateItem(),
-                            )
-                        }
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        picker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                        )
-                                    },
-                                contentAlignment = Alignment.Center,
+            // 按字段目录顺序渲染；标签、图标、可见性与字段顺序全部来自同一份目录。
+            visibleFields.forEach { field ->
+                item(key = field.key) {
+                    when (field) {
+                        FormField.ICON -> FormCard(field) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { showEmojiPicker = true },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.record_photo))
+                                Text(
+                                    text = viewModel.previewIcon ?: "—",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                )
+                                Text(
+                                    text = "自定义",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
                         }
+
+                        FormField.PHOTO -> FormCard(field) {
+                            val picker = rememberLauncherForActivityResult(
+                                ActivityResultContracts.PickMultipleVisualMedia(9),
+                            ) { uris ->
+                                if (uris.isNotEmpty() && !viewModel.addUris(uris)) showPhotoLimit = true
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(viewModel.existingPhotos) { photo ->
+                                    AsyncImage(
+                                        model = File(context.filesDir, photo.relPath),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)).animateItem(),
+                                    )
+                                }
+                                items(viewModel.pendingUris) { uri ->
+                                    AsyncImage(
+                                        model = uri,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)).animateItem(),
+                                    )
+                                }
+                                item {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(72.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                picker.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                                )
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.record_photo))
+                                    }
+                                }
+                            }
+                        }
+
+                        FormField.PARTNER -> FormCard(field) {
+                            PartnerChips(
+                                partners = partnerOptions,
+                                selected = form.partnerIds,
+                                onToggle = viewModel::togglePartner,
+                            )
+                        }
+
+                        FormField.INITIATOR -> FormCard(field) {
+                            FormSelectField(
+                                value = when (form.initiator) {
+                                    Initiator.ME -> stringResource(R.string.initiator_me)
+                                    Initiator.PARTNER -> stringResource(R.string.initiator_partner)
+                                    Initiator.BOTH -> stringResource(R.string.initiator_both)
+                                    Initiator.NATURAL -> stringResource(R.string.initiator_natural)
+                                    null -> unsetLabel
+                                },
+                                options = listOf(
+                                    null to unsetLabel,
+                                    Initiator.ME to stringResource(R.string.initiator_me),
+                                    Initiator.PARTNER to stringResource(R.string.initiator_partner),
+                                    Initiator.BOTH to stringResource(R.string.initiator_both),
+                                    Initiator.NATURAL to stringResource(R.string.initiator_natural),
+                                ),
+                                onSelect = { value -> viewModel.update { it.copy(initiator = value) } },
+                            )
+                        }
+
+                        FormField.DURATION -> FormCard(field) {
+                            Column {
+                                val presets = listOf(10, 30, 45, 60, 120)
+                                MultiChipGroup(
+                                    items = presets.map { it.toString() to "$it" },
+                                    selected = form.durationMinutes?.let { setOf(it.toString()) } ?: emptySet(),
+                                    onToggle = { value -> viewModel.update { it.copy(durationMinutes = value.toInt()) } },
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Stepper(
+                                    value = form.durationMinutes ?: 0,
+                                    onMinus = {
+                                        viewModel.update { it.copy(durationMinutes = ((it.durationMinutes ?: 0) - 5).coerceAtLeast(0)) }
+                                    },
+                                    onPlus = {
+                                        viewModel.update { it.copy(durationMinutes = ((it.durationMinutes ?: 0) + 5).coerceAtMost(600)) }
+                                    },
+                                    display = { value ->
+                                        if (form.durationMinutes == null) unsetLabel else "$value 分钟"
+                                    },
+                                    range = 0..600,
+                                )
+                            }
+                        }
+
+                        FormField.SATISFACTION -> FormCard(field) {
+                            StarRating(value = form.satisfaction, onSelect = { value ->
+                                viewModel.setSatisfaction(value)
+                            })
+                        }
+
+                        FormField.SEX_TYPE -> FormCard(field) {
+                            MultiChipGroup(
+                                items = sexTypeOptions.map { it.id to it.name },
+                                selected = form.sexTypeIds,
+                                onToggle = viewModel::toggleSexType,
+                            )
+                        }
+
+                        FormField.TOY -> FormCard(field) {
+                            MultiChipGroup(
+                                items = toyOptions.map { it.id to it.name },
+                                selected = form.toyIds,
+                                onToggle = viewModel::toggleToy,
+                            )
+                        }
+
+                        FormField.LOCATION -> FormCard(field) {
+                            MultiChipGroup(
+                                items = locationOptions.map { it.id to it.name },
+                                selected = form.locationIds,
+                                onToggle = viewModel::toggleLocation,
+                            )
+                        }
+
+                        FormField.POSITION -> FormCard(field) {
+                            MultiChipGroup(
+                                items = positionOptions.map { it.id to it.name },
+                                selected = form.positionIds,
+                                onToggle = viewModel::togglePosition,
+                            )
+                        }
+
+                        FormField.PROTECTION -> FormCard(field) {
+                            FormSelectField(
+                                value = when (form.protection) {
+                                    Protection.YES -> stringResource(R.string.protection_yes)
+                                    Protection.NO -> stringResource(R.string.protection_no)
+                                    Protection.UNKNOWN -> stringResource(R.string.protection_unknown)
+                                    null -> unsetLabel
+                                },
+                                options = listOf(
+                                    null to unsetLabel,
+                                    Protection.YES to stringResource(R.string.protection_yes),
+                                    Protection.NO to stringResource(R.string.protection_no),
+                                    Protection.UNKNOWN to stringResource(R.string.protection_unknown),
+                                ),
+                                onSelect = { value -> viewModel.update { it.copy(protection = value) } },
+                            )
+                        }
+
+                        FormField.MY_ORGASM -> FormCard(field) {
+                            Stepper(
+                                value = form.myOrgasm,
+                                onMinus = { viewModel.update { it.copy(myOrgasm = (it.myOrgasm - 1).coerceAtLeast(0)) } },
+                                onPlus = { viewModel.update { it.copy(myOrgasm = (it.myOrgasm + 1).coerceAtMost(20)) } },
+                                range = 0..20,
+                            )
+                        }
+
+                        FormField.PARTNER_ORGASM -> FormCard(field) {
+                            Stepper(
+                                value = form.partnerOrgasm,
+                                onMinus = { viewModel.update { it.copy(partnerOrgasm = (it.partnerOrgasm - 1).coerceAtLeast(0)) } },
+                                onPlus = { viewModel.update { it.copy(partnerOrgasm = (it.partnerOrgasm + 1).coerceAtMost(20)) } },
+                                range = 0..20,
+                            )
+                        }
+
+                        FormField.NOTES -> FormCard(field) {
+                            FormTextField(
+                                value = form.notes,
+                                onValueChange = { value -> viewModel.update { it.copy(notes = value) } },
+                                placeholder = stringResource(R.string.record_notes_hint),
+                                singleLine = false,
+                                minLines = 3,
+                            )
+                        }
                     }
                 }
             }
-            if (show(FormField.PARTNER)) item {
-                FormCard(stringResource(R.string.partner_title), Icons.Outlined.PeopleAlt) {
-                    PartnerChips(
-                        partners = partners.toChips(form.partnerIds),
-                        selected = form.partnerIds,
-                        onToggle = viewModel::togglePartner,
-                    )
-                }
-            }
 
-            if (show(FormField.INITIATOR)) item {
-                FormCard(stringResource(R.string.record_initiator), Icons.Outlined.MeetingRoom) {
-                    FormSelectField(
-                        value = when (form.initiator) {
-                            Initiator.ME -> stringResource(R.string.initiator_me)
-                            Initiator.PARTNER -> stringResource(R.string.initiator_partner)
-                            Initiator.BOTH -> stringResource(R.string.initiator_both)
-                            Initiator.NATURAL -> stringResource(R.string.initiator_natural)
-                            null -> stringResource(R.string.common_unset)
-                        },
-                        options = listOf(
-                            null to stringResource(R.string.common_unset),
-                            Initiator.ME to stringResource(R.string.initiator_me),
-                            Initiator.PARTNER to stringResource(R.string.initiator_partner),
-                            Initiator.BOTH to stringResource(R.string.initiator_both),
-                            Initiator.NATURAL to stringResource(R.string.initiator_natural),
-                        ),
-                        onSelect = { value -> viewModel.update { it.copy(initiator = value) } },
-                    )
-                }
-            }
-
-            if (show(FormField.DURATION)) item {
-                FormCard(stringResource(R.string.record_duration), Icons.Outlined.Schedule) {
-                    Column {
-                        val presets = listOf(10, 30, 45, 60, 120)
-                        MultiChipGroup(
-                            items = presets.map { it.toString() to "$it" },
-                            selected = form.durationMinutes?.let { setOf(it.toString()) } ?: emptySet(),
-                            onToggle = { value -> viewModel.update { it.copy(durationMinutes = value.toInt()) } },
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Stepper(
-                            value = form.durationMinutes ?: 0,
-                            onMinus = {
-                                viewModel.update { it.copy(durationMinutes = ((it.durationMinutes ?: 0) - 5).coerceAtLeast(0)) }
-                            },
-                            onPlus = {
-                                viewModel.update { it.copy(durationMinutes = ((it.durationMinutes ?: 0) + 5).coerceAtMost(600)) }
-                            },
-                            display = { value ->
-                                if (form.durationMinutes == null) unsetLabel else "$value 分钟"
-                            },
-                            range = 0..600,
-                        )
-                    }
-                }
-            }
-
-            if (show(FormField.SATISFACTION)) item {
-                FormCard(stringResource(R.string.record_satisfaction), Icons.Outlined.StarBorder) {
-                    StarRating(value = form.satisfaction, onSelect = { value ->
-                        viewModel.setSatisfaction(value)
-                    })
-                }
-            }
-
-            if (show(FormField.SEX_TYPE)) item {
-                FormCard(stringResource(R.string.record_type), Icons.Outlined.SwapHoriz) {
-                    MultiChipGroup(
-                        items = sexTypes.toChipItems(form.sexTypeIds),
-                        selected = form.sexTypeIds,
-                        onToggle = viewModel::toggleSexType,
-                    )
-                }
-            }
-
-            if (show(FormField.TOY)) item {
-                FormCard(stringResource(R.string.dict_toy), Icons.Outlined.Category) {
-                    MultiChipGroup(
-                        items = toys.toChipItems(form.toyIds),
-                        selected = form.toyIds,
-                        onToggle = viewModel::toggleToy,
-                    )
-                }
-            }
-            if (show(FormField.LOCATION)) item {
-                FormCard(stringResource(R.string.dict_location), Icons.Outlined.LocationOn) {
-                    MultiChipGroup(
-                        items = locations.toChipItems(form.locationIds),
-                        selected = form.locationIds,
-                        onToggle = viewModel::toggleLocation,
-                    )
-                }
-            }
-
-            if (show(FormField.POSITION)) item {
-                FormCard(stringResource(R.string.dict_position), Icons.Outlined.Accessibility) {
-                    MultiChipGroup(
-                        items = positions.toChipItems(form.positionIds),
-                        selected = form.positionIds,
-                        onToggle = viewModel::togglePosition,
-                    )
-                }
-            }
-
-            if (show(FormField.PROTECTION)) item {
-                FormCard(stringResource(R.string.record_protection), Icons.Outlined.Shield) {
-                    FormSelectField(
-                        value = when (form.protection) {
-                            Protection.YES -> stringResource(R.string.protection_yes)
-                            Protection.NO -> stringResource(R.string.protection_no)
-                            Protection.UNKNOWN -> stringResource(R.string.protection_unknown)
-                            null -> stringResource(R.string.common_unset)
-                        },
-                        options = listOf(
-                            null to stringResource(R.string.common_unset),
-                            Protection.YES to stringResource(R.string.protection_yes),
-                            Protection.NO to stringResource(R.string.protection_no),
-                            Protection.UNKNOWN to stringResource(R.string.protection_unknown),
-                        ),
-                        onSelect = { value -> viewModel.update { it.copy(protection = value) } },
-                    )
-                }
-            }
-
-            if (show(FormField.MY_ORGASM)) item {
-                FormCard(stringResource(R.string.record_my_orgasm), Icons.Outlined.FavoriteBorder) {
-                    Stepper(
-                        value = form.myOrgasm,
-                        onMinus = { viewModel.update { it.copy(myOrgasm = (it.myOrgasm - 1).coerceAtLeast(0)) } },
-                        onPlus = { viewModel.update { it.copy(myOrgasm = (it.myOrgasm + 1).coerceAtMost(20)) } },
-                        range = 0..20,
-                    )
-                }
-            }
-
-            if (show(FormField.PARTNER_ORGASM)) item {
-                FormCard(stringResource(R.string.record_partner_orgasm), Icons.Outlined.FavoriteBorder) {
-                    Stepper(
-                        value = form.partnerOrgasm,
-                        onMinus = { viewModel.update { it.copy(partnerOrgasm = (it.partnerOrgasm - 1).coerceAtLeast(0)) } },
-                        onPlus = { viewModel.update { it.copy(partnerOrgasm = (it.partnerOrgasm + 1).coerceAtMost(20)) } },
-                        range = 0..20,
-                    )
-                }
-            }
-
-            if (show(FormField.NOTES)) item {
-                FormCard(stringResource(R.string.record_notes), Icons.Outlined.Menu) {
-                    FormTextField(
-                        value = form.notes,
-                        onValueChange = { value -> viewModel.update { it.copy(notes = value) } },
-                        placeholder = stringResource(R.string.record_notes_hint),
-                        singleLine = false,
-                        minLines = 3,
-                    )
-                }
-            }
-
-            item {
+            item(key = "simplified") {
                 FormCard("简化输入", Icons.Outlined.Tune) {
                     Row(
                         modifier = Modifier
@@ -556,13 +528,19 @@ private fun FormCard(title: String, icon: ImageVector? = null, content: @Composa
     }
 }
 
+/** 记录字段卡片：标题与图标统一从字段目录取。 */
+@Composable
+private fun FormCard(field: FormField, content: @Composable () -> Unit) {
+    FormCard(title = field.title(), icon = field.icon, content = content)
+}
+
 @Composable
 private fun EmojiPickerDialog(onDismiss: () -> Unit, onSelect: (String) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = stringResource(R.string.record_icon),
+                text = FormField.ICON.title(),
                 style = MaterialTheme.typography.headlineSmallEmphasized,
             )
         },
@@ -602,21 +580,9 @@ private fun EmojiPickerDialog(onDismiss: () -> Unit, onSelect: (String) -> Unit)
     )
 }
 
-private data class PartnerChip(val id: String, val name: String, val avatarPath: String?)
-
-/** 编辑记录时额外保留「已删 / 已归档但本记录已选中」的伙伴（历史真相），新建时只列当前可用。 */
-private fun List<PartnerEntity>.toChips(selected: Set<String>): List<PartnerChip> =
-    filter { it.id in selected || (it.deletedAt == null && !it.isArchived) }
-        .map { PartnerChip(it.id, partnerDisplayName(it.name, it.deletedAt != null), it.avatarPath) }
-
-/** 同上：已删的字典项只要被本记录选中就继续显示；历史展示只显示名字，不加后缀。 */
-private fun List<DictionaryItem>.toChipItems(selected: Set<String>): List<Pair<String, String>> =
-    filter { it.id in selected || !it.deleted }
-        .map { it.id to it.name }
-
 @Composable
 private fun PartnerChips(
-    partners: List<PartnerChip>,
+    partners: List<PartnerOption>,
     selected: Set<String>,
     onToggle: (String) -> Unit,
 ) {
@@ -626,8 +592,10 @@ private fun PartnerChips(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        partners.forEach { chip ->
-            val isSelected = chip.id in selected
+        partners.forEach { option ->
+            val isSelected = option.id in selected
+            // 历史展示口径：已删 / 幽灵伴侣带「（已删除）」；已归档只保留选项、不加标记。
+            val name = partnerDisplayName(option.name, option.deleted)
             // 选中时圆角撑成胶囊、底色切到 secondaryContainer，全部走主题动效曲线
             val radius by animateDpAsState(
                 targetValue = if (isSelected) 20.dp else 12.dp,
@@ -677,7 +645,7 @@ private fun PartnerChips(
                     .clickable(
                         interactionSource = interactionSource,
                         indication = LocalIndication.current,
-                        onClick = { onToggle(chip.id) },
+                        onClick = { onToggle(option.id) },
                     )
                     .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -689,7 +657,7 @@ private fun PartnerChips(
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val avatar = chip.avatarPath
+                    val avatar = option.avatarPath
                     if (avatar != null) {
                         AsyncImage(
                             model = File(context.filesDir, avatar),
@@ -699,7 +667,7 @@ private fun PartnerChips(
                         )
                     } else {
                         Text(
-                            text = chip.name.take(1),
+                            text = name.take(1),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -707,7 +675,7 @@ private fun PartnerChips(
                 }
                 Spacer(Modifier.size(8.dp))
                 Text(
-                    text = chip.name,
+                    text = name,
                     style = MaterialTheme.typography.bodyLarge,
                     color = contentColor,
                 )
@@ -722,22 +690,6 @@ private fun SimplifiedInputSheet(
     onToggle: (FormField, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val fields = listOf(
-        FormField.ICON to "记录图示",
-        FormField.PHOTO to "照片",
-        FormField.PARTNER to "伴侣",
-        FormField.INITIATOR to "主动方",
-        FormField.DURATION to "时长",
-        FormField.SATISFACTION to "满意度",
-        FormField.SEX_TYPE to "类型",
-        FormField.TOY to "情趣用品",
-        FormField.LOCATION to "地点",
-        FormField.POSITION to "姿势",
-        FormField.PROTECTION to "防护措施",
-        FormField.MY_ORGASM to "你的高潮",
-        FormField.PARTNER_ORGASM to "伴侣的高潮",
-        FormField.NOTES to "备注",
-    )
     AppBottomSheet(
         title = "简化输入",
         onDismiss = onDismiss,
@@ -757,18 +709,18 @@ private fun SimplifiedInputSheet(
         )
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.heightIn(max = 520.dp)) {
-            items(fields) { (field, label) ->
+            items(FormField.entries, key = { it.key }) { field ->
                 Row(
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = label,
+                        text = field.title(),
                         style = MaterialTheme.typography.titleMediumEmphasized,
                         modifier = Modifier.weight(1f),
                     )
                     Switch(
-                        checked = visibility[field] ?: true,
+                        checked = RecordEditor.isVisible(visibility, field),
                         onCheckedChange = { onToggle(field, it) },
                     )
                 }

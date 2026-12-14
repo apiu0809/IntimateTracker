@@ -14,7 +14,7 @@ import com.mysecret.intimatetracker.data.db.PartnerEntity
 import com.mysecret.intimatetracker.data.db.RecordListRow
 import com.mysecret.intimatetracker.data.history.HistoryTruth
 import com.mysecret.intimatetracker.data.repo.PhotoRepository
-import com.mysecret.intimatetracker.data.repo.RecordDraft
+import com.mysecret.intimatetracker.domain.RecordDraft
 import com.mysecret.intimatetracker.data.repo.RecordRepository
 import com.mysecret.intimatetracker.data.repo.StatsRepository
 import com.mysecret.intimatetracker.data.sync.SyncTrigger

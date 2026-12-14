@@ -8,7 +8,7 @@
 - **记录（record）**：一次发生的事实。可软删；彻底删除记录会级联清掉它的照片与关联。
 - **关联行（link row）**：`record_partner_cross_ref` / `record_dictionary_ref` 中的一行，把记录连到伴侣或字典项。只对 `record` 挂外键。
 - **规范 label（canonical label）**：关联行上的 `label`，是这条历史关联的展示名。写入 / 改名时由历史真相 module 维护，读取时直接使用。
-- **幽灵项（ghost option）**：父行已被彻底删除、但当前记录仍关联着的选项；编辑表单保留它，展示名取关联 label。
+- **幽灵项（ghost option）**：父行已被彻底删除、但当前记录仍关联着的选项；编辑表单保留它，展示名取关联 label。由记录编辑器 module 的 `mergePartnerOptions` / `mergeDictionaryOptions` 用 `EditorLink` 补出，并标 `deleted = true` / `ghost = true`。
 - **历史真相（history truth）**：删除父行不删除历史关联；字典项只显示名字，伴侣保留「（已删除）」标记；统计按归一化名称合并同名项。
 - **一个人（solo）**：记录没有任何伴侣关联；与类型名无关。由关联推导，不再存 `record.is_solo`。
 - **和谁（who）**：日历 / 历史 / 统计里按「一个人 + 伴侣」筛选的口径；无选择 = 全部，多选 = OR，一个人可与伴侣同选。
@@ -22,6 +22,7 @@
 - **和谁选择 module**：`domain/WhoSelection.kt`（已选槽位、一个人标记、5 项上限、匹配、失效裁剪）+ 共享 `ui/component/WhoFilterSection.kt`。日历 / 历史 / 统计是它的 adapter：日期范围输入、环色仍留在各自展示面；选项来源统一为 `PartnerRepository.observeFilterable()`。
 - **统计报告 module**：`data/repo/StatsReport.kt`（纯函数：who 过滤 + 全部指标）+ `data/db/StatsDao.kt`（3 条范围加载查询）+ `data/repo/StatsRepository.kt`（加载与组装）。统计不再用 SQL 聚合，也不再有 `StatsTarget` / `is_solo`。
 - **本地时间 module**：`domain/LocalTime.kt`（epoch ↔ 本地日期 / 月份 / 时分、`atLocal`、日 / 月 / 自订范围、6 种统计期间与上一区间、Material3 DatePicker UTC 桥接）+ `di/TimeModule.kt`（生产 `LocalTime.system()`）。时钟藏在 `java.time.Clock` seam 之后（系统时钟 / 测试固定时钟）；统计、节奏、日历、历史、详情、相册、选择器都是 adapter；`HH:mm` 与中文日期格式化留在 UI（`ui/component/RecordTimeFormat.kt` 等），`RecordClock` 已删除。
+- **记录编辑器 module**：`domain/RecordEditor.kt`（14 字段目录 `FormField`、表单草稿 `RecordForm`、写入形状 `RecordDraft`、编辑选项 `PartnerOption` / `DictionaryOption` 与幽灵项合并、可见性 ≥2、图标推导、照片上限、`RecordForm` ↔ `RecordDraft` 转换）+ `ui/record/RecordFieldUi.kt`（字段标签与卡片图标唯一映射）。表单页、详情页、简化输入、设置可见性是 adapter；`AddRecordViewModel` 只做数据流与副作用；`SettingsRepository.setFieldVisible` 在互斥区内校验 ≥2 后落库。
 - **数据接缝（data seam）**：Room / DAO 是历史真相 module 的实现；列表、日历、详情、统计、编辑表单、筛选标签是它的 adapter。
 
 ## 不变量
@@ -33,3 +34,4 @@
 5. 数据库从 v8 起为全新安装基线；旧库不迁移，旧备份不恢复。
 6. 一个人 = 没有任何伴侣关联；日历 / 历史 / 统计的「和谁」共用 `WhoSelection` 与 `matchesWho`，选项统一为「一个人 + 可筛选伴侣」。
 7. 记录时间的 epoch ↔ 本地日期、日 / 月 / 自订范围、统计期间 / 上一区间与 DatePicker UTC 桥接只由 `LocalTime` module 定义；各展示面不再直接读 `LocalDate.now()` / `ZoneId.systemDefault()` 做记录时间换算，格式化留在 UI。
+8. 记录字段目录、顺序、标签与图标、表单草稿、可见性（至少保留 2 项；`SettingsRepository.setFieldVisible` 互斥区内再校验）、幽灵项合并、图标推导、照片上限与表单 ↔ 草稿转换只由记录编辑器 module 与 `RecordFieldUi` 定义；表单 / 简化输入 / 详情不再各自手写字段清单或标签。
