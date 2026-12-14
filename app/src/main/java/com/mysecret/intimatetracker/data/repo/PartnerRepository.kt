@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.PartnerDao
 import com.mysecret.intimatetracker.data.db.PartnerEntity
+import com.mysecret.intimatetracker.data.history.HistoryTruth
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
 import com.mysecret.intimatetracker.domain.model.Gender
 import com.mysecret.intimatetracker.domain.model.RelationshipType
@@ -19,7 +20,12 @@ class PartnerRepository @Inject constructor(
     private val dao: PartnerDao,
     private val db: AppDatabase,
     private val syncScheduler: SyncTrigger,
+    private val history: HistoryTruth,
 ) {
+
+    /** 测试 / 旧调用方的便捷构造；生产由 Hilt 注入 HistoryTruth。 */
+    constructor(dao: PartnerDao, db: AppDatabase, syncScheduler: SyncTrigger) :
+        this(dao, db, syncScheduler, HistoryTruth(db))
 
     private val activeCache = kotlinx.coroutines.flow.MutableStateFlow<List<PartnerEntity>>(emptyList())
 
@@ -63,7 +69,7 @@ class PartnerRepository @Inject constructor(
     }
 
     /**
-     * 彻底删除：物理删行，保留历史关联与名字快照。
+     * 彻底删除：物理删行，保留历史关联与 label。
      *
      * 备份是整包替换，删除之后做的备份不会带回该伴侣；删除之前做的旧备份仍可还原。
      */
@@ -112,7 +118,7 @@ class PartnerRepository @Inject constructor(
             )
             dao.upsert(restored)
             if (existing.name != restored.name) {
-                db.recordDao().relabelPartner(restored.id, restored.name)
+                history.syncPartnerName(restored.id, restored.name)
             }
         }
         syncScheduler.onLocalChange()
@@ -144,10 +150,9 @@ class PartnerRepository @Inject constructor(
         )
         db.withTransaction {
             dao.upsert(entity)
-            // 改名同步刷新历史关联的快照：以后即使这个伴侣被彻底删除，
-            // 历史记录展示的也是「最后一次已知的名字」，而不是旧名字。
+            // 改名同步刷新历史关联的 label：历史展示名跟着当前名走。
             if (existing == null || existing.name != entity.name) {
-                db.recordDao().relabelPartner(entity.id, entity.name)
+                history.syncPartnerName(entity.id, entity.name)
             }
         }
         syncScheduler.onLocalChange()

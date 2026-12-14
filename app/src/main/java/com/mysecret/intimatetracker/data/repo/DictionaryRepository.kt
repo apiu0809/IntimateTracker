@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.DefaultDictionaries
 import com.mysecret.intimatetracker.data.db.DictionaryEntity
+import com.mysecret.intimatetracker.data.history.HistoryTruth
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
 import com.mysecret.intimatetracker.domain.dictionaryNameKey
 import com.mysecret.intimatetracker.domain.model.DictionaryKind
@@ -46,7 +47,11 @@ data class DefaultsResult(
 class DictionaryRepository @Inject constructor(
     private val db: AppDatabase,
     private val syncScheduler: SyncTrigger,
+    private val history: HistoryTruth,
 ) {
+
+    /** 测试 / 旧调用方的便捷构造；生产由 Hilt 注入 HistoryTruth。 */
+    constructor(db: AppDatabase, syncScheduler: SyncTrigger) : this(db, syncScheduler, HistoryTruth(db))
 
     private val dao get() = db.dictionaryDao()
 
@@ -119,7 +124,7 @@ class DictionaryRepository @Inject constructor(
      *
      * - 名称的 `name_key` 未变（只改备注或只改大小写/首尾空格）：不查重，直接保存；
      * - 改名命中任何现存项（在用或已删除）：返回 [DictionaryWriteResult.NameTaken]；
-     * - 只在显示名真的变化时刷新历史关联的 label 快照。
+     * - 只在显示名真的变化时刷新历史关联的 label。
      */
     suspend fun update(
         kind: DictionaryKind,
@@ -152,7 +157,7 @@ class DictionaryRepository @Inject constructor(
                     return@withTransaction DictionaryWriteResult.NotFound
                 }
                 if (existing.name != trimmed) {
-                    db.recordDao().relabelDictionary(kind.key, id, trimmed)
+                    history.syncDictionaryName(kind, id, trimmed)
                 }
                 DictionaryWriteResult.Saved(id)
             }
@@ -168,7 +173,7 @@ class DictionaryRepository @Inject constructor(
     }
 
     /**
-     * 彻底删除：物理删行。关联行与 label 快照仍在，历史记录/统计仍显示最后已知名字；
+     * 彻底删除：物理删行。关联行与 label 仍在，历史记录/统计仍显示最后已知名字；
      * 名称随删行释放，之后可以重建同名项（新 id）。
      */
     suspend fun purge(kind: DictionaryKind, id: String): Boolean {
@@ -232,7 +237,7 @@ class DictionaryRepository @Inject constructor(
                     return@withTransaction DictionaryWriteResult.NotFound
                 }
                 if (existing.name != finalName) {
-                    db.recordDao().relabelDictionary(kind.key, id, finalName)
+                    history.syncDictionaryName(kind, id, finalName)
                 }
                 DictionaryWriteResult.Saved(id)
             }

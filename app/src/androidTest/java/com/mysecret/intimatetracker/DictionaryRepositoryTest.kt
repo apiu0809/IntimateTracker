@@ -31,7 +31,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 字典仓库（v7：`dictionary_item` 单表 + `record_dictionary_ref` 关联）的回归。
+ * 字典仓库（`dictionary_item` 单表 + `record_dictionary_ref` 关联）的回归。
  *
  * 锁住的核心语义：
  * - 名称在同类内唯一，且**软删行也占名**；跨 kind 同名 / 同 id 互不影响；
@@ -507,7 +507,6 @@ class DictionaryRepositoryTest {
         assertEquals("口交", row.label)
         assertEquals(listOf(oldId), db.recordDao().dictionaryIds("r1", DictionaryKind.SEX_TYPE.key))
         assertEquals("口交", db.recordDao().dictionaryLinkNames("r1").single().name)
-        assertEquals("口交", db.recordDao().dictionaryHistoryLabels().single().label)
 
         // 名称随删行释放：可以重建同名项，但是新 id，旧记录不会自动重连。
         val newId = addOk(DictionaryKind.SEX_TYPE, "口交")
@@ -540,14 +539,14 @@ class DictionaryRepositoryTest {
     }
 
     @Test
-    fun delete_and_purge_never_write_tombstone_or_legacy_tables() = runBlocking {
+    fun delete_and_purge_never_create_legacy_tables() = runBlocking {
         val legacyTables = listOf(
             "tombstone",
             "sex_type", "position", "toy", "location",
             "record_sex_type_cross_ref", "record_position_cross_ref",
             "record_toy_cross_ref", "record_location_cross_ref",
         )
-        legacyTables.forEach { assertEquals("v7 不应有旧表/墓碑表：$it", 0, tableCount(it)) }
+        legacyTables.forEach { assertEquals("当前基线不应有旧表/墓碑表：$it", 0, tableCount(it)) }
         assertEquals(1, tableCount("dictionary_item"))
         assertEquals(1, tableCount("record_dictionary_ref"))
 
@@ -748,7 +747,6 @@ class DictionaryRepositoryTest {
         assertEquals(listOf(old.id), db.recordDao().dictionaryIds("r1", DictionaryKind.SEX_TYPE.key))
         assertEquals("口交", db.recordDao().dictionaryLinkRows("r1").single().label)
         assertEquals("口交", db.recordDao().dictionaryLinkNames("r1").single().name)
-        assertEquals(old.id, db.recordDao().dictionaryHistoryLabels().single().id)
         assertNull("旧 id 不会复活", db.dictionaryDao().byIdIncludingDeleted(DictionaryKind.SEX_TYPE.key, old.id))
         assertEquals(10, db.dictionaryDao().allIncludingDeleted(DictionaryKind.SEX_TYPE.key).size)
         assertEquals("其他 kind 的默认项原样保留", 12, db.dictionaryDao().countActive(DictionaryKind.POSITION.key))

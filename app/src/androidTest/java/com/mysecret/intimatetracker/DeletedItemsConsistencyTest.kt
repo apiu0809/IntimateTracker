@@ -12,6 +12,7 @@ import com.mysecret.intimatetracker.data.db.CalendarEntry
 import com.mysecret.intimatetracker.data.db.DictionaryEntity
 import com.mysecret.intimatetracker.data.db.PartnerEntity
 import com.mysecret.intimatetracker.data.db.RecordListRow
+import com.mysecret.intimatetracker.data.history.HistoryTruth
 import com.mysecret.intimatetracker.data.repo.PhotoRepository
 import com.mysecret.intimatetracker.data.repo.RecordDraft
 import com.mysecret.intimatetracker.data.repo.RecordRepository
@@ -34,7 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 软删后的统一口径（历史真相，v7）：
+ * 软删后的统一口径（历史真相，当前基线）：
  * - 统计：已软删字典项仍参与排行并显示原名（无「（已删除）」后缀），分母按「有该关联」计算
  * - 记录列表 / 日历 / 详情：已软删的类型 / 地点 / 姿势 / 玩具照常显示原名，玩具数照常计数
  * - 伴侣：已删仍带「（已删除）」标记；伴侣人数 / 排行排除已删与已归档伴侣
@@ -122,10 +123,10 @@ class DeletedItemsConsistencyTest {
     /** 走真实详情页的读取路径（RecordDetailViewModel → dictionaryLinkNames / partnerLinkNames）。 */
     private fun detailOf(id: String): RecordDetail {
         val vm = RecordDetailViewModel(
-            db = db,
             context = context,
             records = records,
             photos = PhotoRepository(context, db, SyncTrigger { }),
+            history = HistoryTruth(db),
             savedStateHandle = SavedStateHandle(mapOf("recordId" to id)),
         )
         viewModels += vm

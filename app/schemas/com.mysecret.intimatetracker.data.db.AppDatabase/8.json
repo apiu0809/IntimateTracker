@@ -1,8 +1,8 @@
 {
   "formatVersion": 1,
   "database": {
-    "version": 7,
-    "identityHash": "a559ac653ef133ec8bb9ec10d729061d",
+    "version": 8,
+    "identityHash": "b9bac512831dc0a441783d1be334786a",
     "entities": [
       {
         "tableName": "partner",
@@ -388,7 +388,7 @@
       },
       {
         "tableName": "record_partner_cross_ref",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`record_id` TEXT NOT NULL, `partner_id` TEXT NOT NULL, `label` TEXT, PRIMARY KEY(`record_id`, `partner_id`), FOREIGN KEY(`record_id`) REFERENCES `record`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`record_id` TEXT NOT NULL, `partner_id` TEXT NOT NULL, `label` TEXT NOT NULL, PRIMARY KEY(`record_id`, `partner_id`), FOREIGN KEY(`record_id`) REFERENCES `record`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "recordId",
@@ -405,7 +405,8 @@
           {
             "fieldPath": "label",
             "columnName": "label",
-            "affinity": "TEXT"
+            "affinity": "TEXT",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -451,7 +452,7 @@
       },
       {
         "tableName": "record_dictionary_ref",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`record_id` TEXT NOT NULL, `kind` TEXT NOT NULL, `item_id` TEXT NOT NULL, `label` TEXT, PRIMARY KEY(`record_id`, `kind`, `item_id`), FOREIGN KEY(`record_id`) REFERENCES `record`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`record_id` TEXT NOT NULL, `kind` TEXT NOT NULL, `item_id` TEXT NOT NULL, `label` TEXT NOT NULL, PRIMARY KEY(`record_id`, `kind`, `item_id`), FOREIGN KEY(`record_id`) REFERENCES `record`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "recordId",
@@ -474,7 +475,8 @@
           {
             "fieldPath": "label",
             "columnName": "label",
-            "affinity": "TEXT"
+            "affinity": "TEXT",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -523,7 +525,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a559ac653ef133ec8bb9ec10d729061d')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b9bac512831dc0a441783d1be334786a')"
     ]
   }
 }

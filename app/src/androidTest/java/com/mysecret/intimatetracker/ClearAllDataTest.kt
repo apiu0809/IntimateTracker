@@ -29,13 +29,13 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * 「清空所有数据」的回归测试（v7 字典/关联表 + 默认项）。
+ * 「清空所有数据」的回归测试（当前基线字典/关联表 + 默认项）。
  *
  * 背景：v1.15.2 用 `Room.clearAllTables()` 时，Room 2.8 的 `performClear` 会先往失效追踪表
  * 插记录，而那张表默认是「每个连接各一份」的 TEMP 表；系统 SQLite 驱动下可能落到没有该表的
  * 连接上，真机上抛 `no such table: room_table_modification_log`，清空直接崩。
  * 现在改成自己删表，这里锁住：
- * - 能清干净（含 v7 新增的 `dictionary_item` / `record_dictionary_ref`）、能重复清、不抛异常；
+ * - 能清干净（含 `dictionary_item` / `record_dictionary_ref`）、能重复清、不抛异常；
  * - 默认项只在首次建库由 `DefaultDictionaryCallback` 写入：清空后默认项也没有了，
  *   重新打开同一库不会再补种。
  */
@@ -93,7 +93,7 @@ class ClearAllDataTest {
         db.recordDao().upsert(RecordEntity(id = "r1", timestamp = now, createdAt = now, updatedAt = now))
         db.recordDao().linkPartner(RecordPartnerCrossRef(recordId = "r1", partnerId = "p1", label = "伴侣"))
 
-        // v7：字典项来自 onCreate 写入的默认项，关联写进合并后的 record_dictionary_ref。
+        // 字典项来自 onCreate 写入的默认项，关联写进合并后的 record_dictionary_ref。
         val sexType = db.dictionaryDao().allActive(DictionaryKind.SEX_TYPE.key).first()
         val location = db.dictionaryDao().allActive(DictionaryKind.LOCATION.key).first()
         db.recordDao().linkDictionary(
@@ -110,7 +110,7 @@ class ClearAllDataTest {
     }
 
     @Test
-    fun clear_wipes_every_business_table_including_v7_dictionary_tables_and_can_run_twice() = runBlocking {
+    fun clear_wipes_every_business_table_and_can_run_twice() = runBlocking {
         assertEquals("默认项应由首次建库回调写入", 38, db.dictionaryDao().all().size)
         seedBusinessData()
         assertEquals(1, db.recordDao().countActive())
@@ -123,7 +123,7 @@ class ClearAllDataTest {
         val tables = businessTables()
         assertTrue("业务表不应该为空", tables.isNotEmpty())
         assertTrue(
-            "v7 新表必须参与清空：$tables",
+            "当前基线表必须参与清空：$tables",
             tables.containsAll(setOf("dictionary_item", "record_dictionary_ref")),
         )
         val legacyTables = listOf(
@@ -132,7 +132,7 @@ class ClearAllDataTest {
             "record_sex_type_cross_ref", "record_position_cross_ref",
             "record_toy_cross_ref", "record_location_cross_ref",
         )
-        legacyTables.forEach { assertFalse("v7 不应存在旧表/墓碑表：$it", tables.contains(it)) }
+        legacyTables.forEach { assertFalse("当前基线不应存在旧表/墓碑表：$it", tables.contains(it)) }
         tables.forEach { table ->
             assertEquals("表 $table 没清干净", 0, countRows(table))
         }

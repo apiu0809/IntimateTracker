@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import androidx.room.Upsert
+import com.mysecret.intimatetracker.domain.partnerNamesFromCsv
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -163,11 +164,12 @@ interface RecordDao {
     @Query(
         """
         SELECT r.*,
-          (SELECT GROUP_CONCAT(COALESCE(d.name, x.label), '|') FROM record_dictionary_ref x LEFT JOIN dictionary_item d ON d.kind = x.kind AND d.id = x.item_id WHERE x.record_id = r.id AND x.kind = 'sex_type') AS typeNames,
-          (SELECT GROUP_CONCAT(COALESCE(d.name, x.label), '|') FROM record_dictionary_ref x LEFT JOIN dictionary_item d ON d.kind = x.kind AND d.id = x.item_id WHERE x.record_id = r.id AND x.kind = 'location') AS locationNames,
-          (SELECT GROUP_CONCAT(COALESCE(d.name, x.label), '|') FROM record_dictionary_ref x LEFT JOIN dictionary_item d ON d.kind = x.kind AND d.id = x.item_id WHERE x.record_id = r.id AND x.kind = 'position') AS positionNames,
+          (SELECT GROUP_CONCAT(x.label, '|') FROM record_dictionary_ref x WHERE x.record_id = r.id AND x.kind = 'sex_type') AS typeNames,
+          (SELECT GROUP_CONCAT(x.label, '|') FROM record_dictionary_ref x WHERE x.record_id = r.id AND x.kind = 'location') AS locationNames,
+          (SELECT GROUP_CONCAT(x.label, '|') FROM record_dictionary_ref x WHERE x.record_id = r.id AND x.kind = 'position') AS positionNames,
           (SELECT COUNT(*) FROM record_dictionary_ref t WHERE t.record_id = r.id AND t.kind = 'toy') AS toyCount,
-          (SELECT GROUP_CONCAT(CASE WHEN p.id IS NULL OR p.deleted_at IS NOT NULL THEN COALESCE(p.name, x.label) || '（已删除）' ELSE p.name END, '|') FROM record_partner_cross_ref x LEFT JOIN partner p ON p.id = x.partner_id WHERE x.record_id = r.id) AS partnerNames,
+          (SELECT GROUP_CONCAT(x.label, '|') FROM record_partner_cross_ref x WHERE x.record_id = r.id) AS partnerLabels,
+          (SELECT GROUP_CONCAT(CASE WHEN p.id IS NULL OR p.deleted_at IS NOT NULL THEN '1' ELSE '0' END, '|') FROM record_partner_cross_ref x LEFT JOIN partner p ON p.id = x.partner_id WHERE x.record_id = r.id) AS partnerDeleted,
           (SELECT p.avatar_path FROM record_partner_cross_ref x LEFT JOIN partner p ON p.id = x.partner_id WHERE x.record_id = r.id ORDER BY p.sort_order LIMIT 1) AS partnerAvatarPath,
           (SELECT GROUP_CONCAT(p.partner_id, '|') FROM record_partner_cross_ref p WHERE p.record_id = r.id) AS partnerIds
         FROM record r
@@ -181,9 +183,10 @@ interface RecordDao {
         """
         SELECT r.id AS recordId, r.timestamp AS timestamp, r.icon AS icon,
           r.satisfaction AS satisfaction, r.protection_used AS protection,
-          (SELECT GROUP_CONCAT(COALESCE(d.name, x.label), '|') FROM record_dictionary_ref x LEFT JOIN dictionary_item d ON d.kind = x.kind AND d.id = x.item_id WHERE x.record_id = r.id AND x.kind = 'sex_type') AS typeNames,
+          (SELECT GROUP_CONCAT(x.label, '|') FROM record_dictionary_ref x WHERE x.record_id = r.id AND x.kind = 'sex_type') AS typeNames,
           (SELECT COUNT(*) FROM record_dictionary_ref t WHERE t.record_id = r.id AND t.kind = 'toy') AS toyCount,
-          (SELECT GROUP_CONCAT(CASE WHEN p.id IS NULL OR p.deleted_at IS NOT NULL THEN COALESCE(p.name, x.label) || '（已删除）' ELSE p.name END, '|') FROM record_partner_cross_ref x LEFT JOIN partner p ON p.id = x.partner_id WHERE x.record_id = r.id) AS partnerNames,
+          (SELECT GROUP_CONCAT(x.label, '|') FROM record_partner_cross_ref x WHERE x.record_id = r.id) AS partnerLabels,
+          (SELECT GROUP_CONCAT(CASE WHEN p.id IS NULL OR p.deleted_at IS NOT NULL THEN '1' ELSE '0' END, '|') FROM record_partner_cross_ref x LEFT JOIN partner p ON p.id = x.partner_id WHERE x.record_id = r.id) AS partnerDeleted,
           (SELECT p.avatar_path FROM record_partner_cross_ref x LEFT JOIN partner p ON p.id = x.partner_id WHERE x.record_id = r.id ORDER BY p.sort_order LIMIT 1) AS partnerAvatarPath,
           (SELECT GROUP_CONCAT(p.partner_id, '|') FROM record_partner_cross_ref p WHERE p.record_id = r.id) AS partnerIds
         FROM record r
@@ -208,25 +211,23 @@ interface RecordDao {
     @Query("SELECT * FROM record_dictionary_ref WHERE record_id = :recordId ORDER BY rowid")
     suspend fun dictionaryLinkRows(recordId: String): List<RecordDictionaryRef>
 
-    // ---- 关联快照（历史真相）-------------------------------------------------
-    // 关联行自带 label：字典项被「彻底删除」（物理删行）后，关联与名字都留下。
-    // 字典项展示名 = 父行当前名字（优先）+ 父行缺失时的快照名；不再加「（已删除）」。
-    // 伴侣仍沿用父行名字优先 + 缺失回退 + 「（已删除）」标记。
+    // ---- 历史真相：label 即真相 ---------------------------------------------
+    // 关联行自带 label，写入 / 改名时由 HistoryTruth module 维护；读取不再回查父行名。
+    // 只有伴侣的「已删除」标记需要看父行状态（缺失或软删）；字典项只显示 label。
 
     @Query("SELECT * FROM record_partner_cross_ref WHERE record_id = :recordId")
     suspend fun partnerLinkRows(recordId: String): List<RecordPartnerCrossRef>
 
     @Query(
-        "SELECT COALESCE(d.name, x.label) AS name, (d.id IS NULL OR d.deleted_at IS NOT NULL) AS deleted " +
-            "FROM record_partner_cross_ref x LEFT JOIN partner d ON d.id = x.partner_id " +
+        "SELECT x.label AS name, (p.id IS NULL OR p.deleted_at IS NOT NULL) AS deleted " +
+            "FROM record_partner_cross_ref x LEFT JOIN partner p ON p.id = x.partner_id " +
             "WHERE x.record_id = :recordId ORDER BY x.rowid",
     )
     suspend fun partnerLinkNames(recordId: String): List<LinkName>
 
     @Query(
-        "SELECT x.kind AS kind, COALESCE(d.name, x.label) AS name " +
-            "FROM record_dictionary_ref x LEFT JOIN dictionary_item d ON d.kind = x.kind AND d.id = x.item_id " +
-            "WHERE x.record_id = :recordId ORDER BY x.rowid",
+        "SELECT x.kind AS kind, x.label AS name " +
+            "FROM record_dictionary_ref x WHERE x.record_id = :recordId ORDER BY x.rowid",
     )
     suspend fun dictionaryLinkNames(recordId: String): List<DictionaryLinkName>
 
@@ -240,29 +241,23 @@ interface RecordDao {
     )
     fun observeLinkRows(recordId: String): Flow<List<RecordLinkRow>>
 
-    /** 改名时把历史关联的快照一起刷新，保证快照永远等于「最后一次已知名字」。 */
+    /** 改名时把历史关联的 label 一起刷新，保证 label 始终是当前展示名。 */
     @Query("UPDATE record_partner_cross_ref SET label = :name WHERE partner_id = :id")
     suspend fun relabelPartner(id: String, name: String)
 
     @Query("UPDATE record_dictionary_ref SET label = :name WHERE kind = :kind AND item_id = :id")
     suspend fun relabelDictionary(kind: String, id: String, name: String)
 
-    // 统计用：父行已经彻底删除时，用关联快照补出历史名字（每个 kind + id 一条）。
-    @Query("SELECT x.kind AS kind, x.item_id AS id, MAX(x.label) AS label FROM record_dictionary_ref x GROUP BY x.kind, x.item_id")
-    suspend fun dictionaryHistoryLabels(): List<KindIdLabel>
 }
 
-/** 关联的展示信息：伴侣名字（父行缺失时回退到快照）+ 是否需要「（已删除）」标记。 */
+/** 关联的展示信息：伴侣 label + 是否需要「（已删除）」标记。 */
 data class LinkName(val name: String?, val deleted: Boolean)
 
-/** 记录的字典关联展示名：kind 用于分组，name 来自当前行或快照；不再附加删除标记。 */
+/** 记录的字典关联展示名：kind 用于分组，name 就是关联 label。 */
 data class DictionaryLinkName(val kind: String, val name: String?)
 
 /** 一条记录的全部关联（编辑表单用）：`kind` 取 partner / sex_type / position / toy / location。 */
 data class RecordLinkRow(val kind: String, val linkId: String, val label: String?)
-
-/** 统计补名用：字典 kind + id → 关联快照里的名字。 */
-data class KindIdLabel(val kind: String, val id: String, val label: String?)
 
 data class RecordListRow(
     @androidx.room.Embedded val record: RecordEntity,
@@ -271,10 +266,12 @@ data class RecordListRow(
     val positionNames: String? = null,
     val toyCount: Int = 0,
     val partnerIds: String? = null,
-    val partnerNames: String? = null,
+    val partnerLabels: String? = null,
+    val partnerDeleted: String? = null,
     val partnerAvatarPath: String? = null,
 ) {
-    val partnerList: List<String> get() = partnerNames?.split('|')?.filter { it.isNotBlank() } ?: emptyList()
+    val partnerList: List<String>
+        get() = partnerNamesFromCsv(partnerLabels, partnerDeleted)
     val typeList: List<String> get() = typeNames?.split('|')?.filter { it.isNotBlank() } ?: emptyList()
 
     val partnerIdList: List<String> get() = partnerIds?.split('|')?.filter { it.isNotBlank() } ?: emptyList()
@@ -306,10 +303,12 @@ data class CalendarEntry(
     val typeNames: String? = null,
     val toyCount: Int = 0,
     val partnerIds: String? = null,
-    val partnerNames: String? = null,
+    val partnerLabels: String? = null,
+    val partnerDeleted: String? = null,
     val partnerAvatarPath: String? = null,
 ) {
-    val partnerList: List<String> get() = partnerNames?.split('|')?.filter { it.isNotBlank() } ?: emptyList()
+    val partnerList: List<String>
+        get() = partnerNamesFromCsv(partnerLabels, partnerDeleted)
     val typeList: List<String> get() = typeNames?.split('|')?.filter { it.isNotBlank() } ?: emptyList()
 
     val partnerIdList: List<String> get() = partnerIds?.split('|')?.filter { it.isNotBlank() } ?: emptyList()

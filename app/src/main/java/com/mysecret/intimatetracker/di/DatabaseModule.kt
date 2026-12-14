@@ -6,7 +6,6 @@ import androidx.room.Room
 import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.DefaultDictionaryCallback
 import com.mysecret.intimatetracker.data.db.DictionaryDao
-import com.mysecret.intimatetracker.data.db.Migrations
 import com.mysecret.intimatetracker.data.db.PartnerDao
 import com.mysecret.intimatetracker.data.db.PhotoDao
 import com.mysecret.intimatetracker.data.db.RecordDao
@@ -33,7 +32,6 @@ object DatabaseModule {
     @OptIn(ExperimentalRoomApi::class)
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, AppDatabase.NAME)
-            .addMigrations(*Migrations.ALL)
             // 默认字典项只在数据库文件首次创建时写入一次；升级/重启/恢复备份不再 seed。
             .addCallback(DefaultDictionaryCallback)
             // Room 2.8 默认把失效追踪表 room_table_modification_log 建成每条 SQLite 连接

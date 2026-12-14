@@ -360,7 +360,8 @@ class WebDavSettingsViewModel @Inject constructor(
         RestoreOutcome.InvalidArchive -> "「$name」不是有效的备份包（缺少数据库或校验失败）"
         RestoreOutcome.NeedPassphrase -> "该备份已加密，请先填写备份密码后再恢复"
         RestoreOutcome.WrongPassphrase -> "备份密码不正确"
-        is RestoreOutcome.TooNew -> "备份格式 v${outcome.version} 比本机新，请先升级 App"
+        is RestoreOutcome.TooNew -> "备份来自更新的版本（v${outcome.version}），请先升级 App"
+        is RestoreOutcome.TooOld -> "备份来自旧版本（v${outcome.version}），已不再支持恢复；请用当前版本重新备份"
         is RestoreOutcome.Failure -> "恢复失败：${outcome.message}"
     }
 

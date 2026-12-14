@@ -99,12 +99,12 @@ data class RecordPartnerCrossRef(
     @ColumnInfo(name = "record_id") val recordId: String,
     @ColumnInfo(name = "partner_id") val partnerId: String,
     /**
-     * 关联当时的伴侣名字快照（历史真相）。
+     * 历史展示名（历史真相）。
      *
-     * 伴侣「彻底删除」后行会物理消失，但这条记录里的关联必须留下：
-     * 展示时优先取当前名字，取不到（行已不存在）就回退到快照并标「（已删除）」。
+     * 写入 / 改名时由 HistoryTruth module 维护；展示时直接读它，
+     * 不再回查伴侣当前名。伴侣被彻底删除后关联与 label 仍保留。
      */
-    val label: String? = null,
+    val label: String,
 )
 
 /**
@@ -126,8 +126,8 @@ data class RecordDictionaryRef(
     @ColumnInfo(name = "record_id") val recordId: String,
     val kind: String,
     @ColumnInfo(name = "item_id") val itemId: String,
-    /** 关联当时的字典项名字快照；父行缺失时回退到它。 */
-    val label: String? = null,
+    /** 历史展示名（历史真相）；写入 / 改名时维护，读取时直接使用。 */
+    val label: String,
 )
 
 // ---------------------------------------------------------------------------

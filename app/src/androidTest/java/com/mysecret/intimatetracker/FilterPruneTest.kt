@@ -203,7 +203,7 @@ class FilterPruneTest {
     fun partner_rename_and_restore_keep_the_record_links() = runBlocking {
         val now = 1_700_000_000_000L
         db.recordDao().upsert(RecordEntity(id = "r1", timestamp = now, createdAt = now, updatedAt = now))
-        db.recordDao().linkPartner(RecordPartnerCrossRef(recordId = "r1", partnerId = "p1"))
+        db.recordDao().linkPartner(RecordPartnerCrossRef(recordId = "r1", partnerId = "p1", label = "伴侣一"))
 
         partnerRepository.save("p1", "伴侣一改", Gender.FEMALE, RelationshipType.LOVER, "备注")
         assertEquals("改名不能把记录关联级联删掉", 1, db.recordDao().partnerLinkCount("p1"))
@@ -222,7 +222,7 @@ class FilterPruneTest {
         partnerRepository.delete("p1")
         partnerRepository.purge("p1")
 
-        // v7 彻底删除只物理删行，不再写墓碑：全量表与 partner 表里都不该再有它
+        // 彻底删除只物理删行，不再写墓碑：全量表与 partner 表里都不该再有它
         assertTrue("物理删除后连全量表里也没有", partnerRepository.observeAllHistory().first().isEmpty())
         assertNull("partner 表里已无该行", db.partnerDao().findIncludingDeleted("p1"))
 

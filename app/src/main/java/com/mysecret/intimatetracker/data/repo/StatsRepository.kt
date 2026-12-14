@@ -2,9 +2,7 @@ package com.mysecret.intimatetracker.data.repo
 
 import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.CountItem
-import com.mysecret.intimatetracker.data.db.DictionaryEntity
 import com.mysecret.intimatetracker.data.db.DictionaryRefRow
-import com.mysecret.intimatetracker.data.db.KindIdLabel
 import com.mysecret.intimatetracker.domain.dictionaryNameKey
 import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import kotlinx.coroutines.flow.first
@@ -89,31 +87,20 @@ class StatsRepository @Inject constructor(
         val ratedCount = dao.protectionRisked(from, to, partnerId, soloOnly)
         val protectedCount = dao.protectionUsed(from, to, partnerId, soloOnly)
 
-        // 统计走「历史真相」：字典项即使软删/彻底删除也仍参与排行；
-        // 彻底删除后名字来自关联快照。展示不标「（已删除）」；同名旧项与新项按归一化名字合并。
-        val dictionary = db.dictionaryDao().all()
-        val dictionaryByKind = dictionary.groupBy { it.kind }
-        val historyLabels = db.recordDao().dictionaryHistoryLabels().groupBy { it.kind }
+        // 统计走「历史真相」：关联 label 就是展示名；字典项软删 / 彻底删除都仍参与排行。
+        // 同名旧项与新项按归一化名字合并，同一条记录只计一次。
         val dictionaryRefs = dao.dictionaryRefs(from, to, partnerId, soloOnly).groupBy { it.kind }
         val typeStat = collectDictionary(
             rows = dictionaryRefs[DictionaryKind.SEX_TYPE.key].orEmpty(),
-            current = dictionaryByKind[DictionaryKind.SEX_TYPE.key].orEmpty(),
-            history = historyLabels[DictionaryKind.SEX_TYPE.key].orEmpty(),
         )
         val locationStat = collectDictionary(
             rows = dictionaryRefs[DictionaryKind.LOCATION.key].orEmpty(),
-            current = dictionaryByKind[DictionaryKind.LOCATION.key].orEmpty(),
-            history = historyLabels[DictionaryKind.LOCATION.key].orEmpty(),
         )
         val positionStat = collectDictionary(
             rows = dictionaryRefs[DictionaryKind.POSITION.key].orEmpty(),
-            current = dictionaryByKind[DictionaryKind.POSITION.key].orEmpty(),
-            history = historyLabels[DictionaryKind.POSITION.key].orEmpty(),
         )
         val toyStat = collectDictionary(
             rows = dictionaryRefs[DictionaryKind.TOY.key].orEmpty(),
-            current = dictionaryByKind[DictionaryKind.TOY.key].orEmpty(),
-            history = historyLabels[DictionaryKind.TOY.key].orEmpty(),
         )
         val filledLocations = locationStat.filled
         val filledPositions = positionStat.filled
@@ -170,44 +157,29 @@ class StatsRepository @Inject constructor(
     /**
      * 收集一个 kind 的字典统计：
      * - [DictionaryStat.filled]：填写了该类关联的记录数（地点/姿势/玩具分母）；
-     * - 名称按归一化 key 合并；同一条记录同时关联“旧的已彻底删除同名项”和“新建同名项”时，
-     *   合并后的这一项只计 1 条记录，避免 count 大于分母；
-     * - 展示名优先取当前项名字（active > 软删），其次取关联快照里的最后已知名字。
+     * - 展示名直接取关联 label（历史真相）；同名按归一化 key 合并，同一条记录只计 1 条记录。
      */
     private fun collectDictionary(
         rows: List<DictionaryRefRow>,
-        current: List<DictionaryEntity>,
-        history: List<KindIdLabel>,
     ): DictionaryStat {
         if (rows.isEmpty()) return DictionaryStat(emptyMap(), emptyMap(), 0)
-        val currentById = current.associateBy { it.id }
-        val historyById = history.associateBy { it.id }
-        val names = HashMap<String, Pair<String, Int>>()
+        val names = HashMap<String, String>()
         val counts = HashMap<String, Int>()
         val seenRecords = HashSet<Pair<String, String>>()
         val filledRecords = HashSet<String>()
 
         rows.forEach { row ->
             filledRecords += row.recordId
-            val currentItem = currentById[row.itemId]
-            val name = currentItem?.name
-                ?: historyById[row.itemId]?.label?.takeIf { it.isNotBlank() }
-                ?: return@forEach
+            val name = row.label
             val key = dictionaryNameKey(name)
             if (key.isEmpty()) return@forEach
-            val priority = when {
-                currentItem == null -> 1
-                currentItem.deletedAt == null -> 3
-                else -> 2
-            }
-            val existing = names[key]
-            if (existing == null || priority > existing.second) names[key] = name to priority
+            names.putIfAbsent(key, name)
             if (seenRecords.add(row.recordId to key)) {
                 counts[key] = (counts[key] ?: 0) + 1
             }
         }
         return DictionaryStat(
-            names = names.mapValues { (_, value) -> value.first },
+            names = names,
             counts = counts,
             filled = filledRecords.size,
         )

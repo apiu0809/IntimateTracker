@@ -38,7 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Tune
 import com.mysecret.intimatetracker.data.db.PartnerEntity
 import com.mysecret.intimatetracker.data.repo.DictionaryItem
-import com.mysecret.intimatetracker.domain.withDeletedMarker
+import com.mysecret.intimatetracker.domain.partnerDisplayName
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -605,7 +605,7 @@ private data class PartnerChip(val id: String, val name: String, val avatarPath:
 /** 编辑记录时额外保留「已删 / 已归档但本记录已选中」的伙伴（历史真相），新建时只列当前可用。 */
 private fun List<PartnerEntity>.toChips(selected: Set<String>): List<PartnerChip> =
     filter { it.id in selected || (it.deletedAt == null && !it.isArchived) }
-        .map { PartnerChip(it.id, it.name.withDeletedMarker(it.deletedAt != null), it.avatarPath) }
+        .map { PartnerChip(it.id, partnerDisplayName(it.name, it.deletedAt != null), it.avatarPath) }
 
 /** 同上：已删的字典项只要被本记录选中就继续显示；历史展示只显示名字，不加后缀。 */
 private fun List<DictionaryItem>.toChipItems(selected: Set<String>): List<Pair<String, String>> =

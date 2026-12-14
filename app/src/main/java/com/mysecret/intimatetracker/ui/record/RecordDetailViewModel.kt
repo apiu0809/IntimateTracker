@@ -6,13 +6,11 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.PhotoEntity
 import com.mysecret.intimatetracker.data.db.RecordEntity
+import com.mysecret.intimatetracker.data.history.HistoryTruth
 import com.mysecret.intimatetracker.data.repo.PhotoRepository
 import com.mysecret.intimatetracker.data.repo.RecordRepository
-import com.mysecret.intimatetracker.domain.withDeletedMarker
-import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.launch
@@ -30,10 +28,10 @@ data class RecordDetail(
 
 @HiltViewModel
 class RecordDetailViewModel @Inject constructor(
-    private val db: AppDatabase,
     @ApplicationContext private val context: android.content.Context,
     private val records: RecordRepository,
     private val photos: PhotoRepository,
+    private val history: HistoryTruth,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -48,21 +46,17 @@ class RecordDetailViewModel @Inject constructor(
 
     fun load() {
         viewModelScope.launch {
-            val record = db.recordDao().find(recordId) ?: return@launch
-            // 详情按「历史真相」：字典项父行还在就用当前名字，父行被彻底删除就用关联快照，
-            // 但都不加「（已删除）」后缀；伴侣仍按父行不可用标「（已删除）」。
-            val dao = db.recordDao()
-            val dictionaryNames = dao.dictionaryLinkNames(recordId)
-            fun names(kind: DictionaryKind): List<String> =
-                dictionaryNames.filter { it.kind == kind.key }.mapNotNull { it.name }
+            val record = records.find(recordId) ?: return@launch
+            // 详情走历史真相 module：字典项只显示 label；伴侣按父行状态补「（已删除）」。
+            val links = history.linksFor(recordId)
             detail = RecordDetail(
                 record = record,
-                types = names(DictionaryKind.SEX_TYPE),
-                partners = dao.partnerLinkNames(recordId).mapNotNull { it.name?.withDeletedMarker(it.deleted) },
-                locations = names(DictionaryKind.LOCATION),
-                positions = names(DictionaryKind.POSITION),
-                toys = names(DictionaryKind.TOY),
-                photos = db.photoDao().byRecord(recordId),
+                types = links.types,
+                partners = links.partners,
+                locations = links.locations,
+                positions = links.positions,
+                toys = links.toys,
+                photos = photos.photosFor(recordId),
             )
         }
     }

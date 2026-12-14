@@ -101,6 +101,9 @@ sealed interface RestoreOutcome {
     /** 备份包的数据库版本比本机新，无法安全恢复。 */
     data class TooNew(val version: Int) : RestoreOutcome
 
+    /** 备份来自已经不再支持的旧版本。 */
+    data class TooOld(val version: Int) : RestoreOutcome
+
     data class Failure(val message: String) : RestoreOutcome
 }
 

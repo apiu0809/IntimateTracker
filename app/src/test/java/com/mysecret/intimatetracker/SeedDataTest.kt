@@ -9,9 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 默认字典项（v7：`DefaultDictionaries`）的产品口径回归。
+ * 默认字典项（`DefaultDictionaries`）的产品口径回归。
  *
- * v7 起默认项只在首次建库时写入 `dictionary_item`，与自建项完全等价：
+ * 默认项只在首次建库时写入 `dictionary_item`，与自建项完全等价：
  * 没有 `is_builtin`、没有 emoji、也没有独立的内置 id；这里只锁「默认有哪些名字」。
  */
 class SeedDataTest {

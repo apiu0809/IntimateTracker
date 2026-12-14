@@ -134,7 +134,7 @@ class AddRecordViewModel @Inject constructor(
      * 本记录已有的关联（含父行已经被彻底删除的历史 id）。
      *
      * 父行物理删除后，[PartnerRepository.observeAllHistory] / 字典列表里都不会再有它，
-     * 但这条记录仍然「选中」着它——用关联快照补一个幽灵选项，保证选中状态可见、可取消，
+     * 但这条记录仍然「选中」着它——用关联 label 补一个幽灵选项，保证选中状态可见、可取消，
      * 保存时也不会把关联丢掉。
      */
     private val links: Flow<List<RecordLinkRow>> =

@@ -36,7 +36,7 @@ import kotlin.math.roundToInt
  * 基准数值：活动17 / 伴侣4 / 一个人10 / 平均满意度4.3 / 平均时长15 / 总时长215 /
  * 防护100% / 高潮20 / 伴侣高潮10 / 平均1.2 / 伴侣平均1.4（本 fixture 为 7 条伴侣记录）。
  *
- * v7 起四类字典共用 `dictionary_item`、关联共用 `record_dictionary_ref`（带 label 快照）。
+ * 四类字典共用 `dictionary_item`、关联共用 `record_dictionary_ref`（label 即历史展示名）。
  * fixture 直接写入固定 id 的字典项，保持与旧基准完全相同的数据与展示名。
  */
 @RunWith(AndroidJUnit4::class)
@@ -88,7 +88,7 @@ class StatsGoldenTest {
 
     /**
      * 固定 fixture：只写这 17 条记录实际用到的字典项，id 与旧种子 / 旧自建项保持一致。
-     * 名称在同类内唯一（v7 唯一索引），所以这里不再像旧 schema 那样重复写同名默认项。
+     * 名称在同类内唯一（唯一索引），所以这里不再像旧 schema 那样重复写同名默认项。
      */
     private fun seedDictionaries() = runBlocking {
         listOf(
@@ -198,7 +198,7 @@ class StatsGoldenTest {
             val label = db.dictionaryDao().byIdIncludingDeleted(kind.key, itemId)?.name
             assertNotNull("fixture 引用了不存在的字典项：${kind.key}/$itemId", label)
             db.recordDao().linkDictionary(
-                RecordDictionaryRef(recordId = recordId, kind = kind.key, itemId = itemId, label = label),
+                RecordDictionaryRef(recordId = recordId, kind = kind.key, itemId = itemId, label = label!!),
             )
         }
     }
@@ -235,7 +235,7 @@ class StatsGoldenTest {
         )
         partnerId?.let {
             db.recordDao().linkPartner(
-                RecordPartnerCrossRef(recordId = id, partnerId = it, label = partnerNames[it]),
+                RecordPartnerCrossRef(recordId = id, partnerId = it, label = partnerNames.getValue(it)),
             )
         }
         linkDictionary(id, DictionaryKind.SEX_TYPE, sexTypes)
@@ -327,7 +327,7 @@ class StatsGoldenTest {
     }
 
     /**
-     * v7 历史真相 + 名称合并：
+     * 历史真相 + 名称合并：
      * 旧项记录 → 彻底删除旧项（关联与 label 保留，仍计入统计、显示原名无后缀）→
      * 新建同名新 id 项并记录 → 统计按归一化名字合并为一行，计数/百分比以原分母计算。
      */

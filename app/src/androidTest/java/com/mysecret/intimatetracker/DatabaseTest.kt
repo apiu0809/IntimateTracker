@@ -29,7 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Room v7 的库级行为：
+ * Room 当前基线（v8）的库级行为：
  * - 默认字典项只在**首次建库**时由 `DefaultDictionaryCallback`（Room `onCreate`）写入一次；
  *   重新打开同一文件库或在不带回调的库上打开都不会自动补种；
  * - 默认项 10 类型 / 16 地点 / 12 姿势 / 0 玩具，没有 `is_builtin` / `emoji` / 旧四表 / tombstone；
@@ -226,14 +226,14 @@ class DatabaseTest {
     }
 
     // ---------------------------------------------------------------------
-    // v7 schema
+    // 当前基线 schema
     // ---------------------------------------------------------------------
 
     @Test
-    fun schema_has_v7_dictionary_tables_and_no_legacy_tables_or_columns() = runBlocking {
+    fun schema_has_current_dictionary_tables_and_no_legacy_tables_or_columns() = runBlocking {
         val tables = tableNames()
         assertTrue(
-            "v7 应有两张新字典表",
+            "当前基线应有两张合并后的关联 / 字典表",
             tables.containsAll(setOf("dictionary_item", "record_dictionary_ref")),
         )
         val legacyTables = listOf(
@@ -243,7 +243,7 @@ class DatabaseTest {
             "record_toy_cross_ref", "record_location_cross_ref",
         )
         legacyTables.forEach { table ->
-            assertFalse("v7 不应存在旧表/墓碑表：$table", tables.contains(table))
+            assertFalse("当前基线不应存在旧表/墓碑表：$table", tables.contains(table))
         }
 
         assertEquals(
@@ -367,7 +367,7 @@ class DatabaseTest {
         val now = System.currentTimeMillis()
         db.partnerDao().upsert(PartnerEntity(id = "p9", name = "软删", createdAt = now, updatedAt = now))
         db.recordDao().upsert(RecordEntity(id = "r9", timestamp = now, createdAt = now, updatedAt = now))
-        db.recordDao().linkPartner(RecordPartnerCrossRef(recordId = "r9", partnerId = "p9"))
+        db.recordDao().linkPartner(RecordPartnerCrossRef(recordId = "r9", partnerId = "p9", label = "软删"))
 
         db.partnerDao().softDelete("p9", now)
 

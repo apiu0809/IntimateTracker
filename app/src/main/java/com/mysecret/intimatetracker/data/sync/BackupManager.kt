@@ -2,10 +2,9 @@ package com.mysecret.intimatetracker.data.sync
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import androidx.room.Room
 import androidx.room.withTransaction
 import com.mysecret.intimatetracker.data.db.AppDatabase
-import com.mysecret.intimatetracker.data.db.Migrations
+import com.mysecret.intimatetracker.data.db.APP_DB_VERSION
 import com.mysecret.intimatetracker.data.db.SettingEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +32,7 @@ import javax.inject.Singleton
  * ```
  *
  * 备份流程没有「先下载再合并」：照片按 UUID 文件名增量上传，最后上传状态包作为提交点。
- * 恢复流程没有 LWW：先把备份包里的数据库校验、迁移到临时库，整表替换当前库，再按
+ * 恢复流程没有 LWW：先校验备份包里的数据库（仅当前基线），整表替换当前库，再按
  * 白名单恢复设置、补齐头像/照片；恢复前自动留一份本地快照。
  */
 @Singleton
@@ -329,8 +328,14 @@ class BackupManager @Inject constructor(
             if (inspection.manifest.schemaVersion > BACKUP_SCHEMA_VERSION) {
                 return RestoreOutcome.TooNew(inspection.manifest.schemaVersion)
             }
+            if (inspection.manifest.schemaVersion < BACKUP_SCHEMA_VERSION) {
+                return RestoreOutcome.TooOld(inspection.manifest.schemaVersion)
+            }
 
-            val counts = migrateRestoredDb(workName, cleanDb) ?: return RestoreOutcome.InvalidArchive
+            val dbVersion = restoredDbVersion(workName) ?: return RestoreOutcome.InvalidArchive
+            if (dbVersion < APP_DB_VERSION) return RestoreOutcome.TooOld(dbVersion)
+            if (dbVersion > APP_DB_VERSION) return RestoreOutcome.TooNew(dbVersion)
+            val counts = copyRestoredDb(workName, cleanDb) ?: return RestoreOutcome.InvalidArchive
 
             // 恢复前先留一份本地快照：替换不可逆，至少给用户一个回退点。
             val safety = createSafetySnapshot()
@@ -368,29 +373,24 @@ class BackupManager @Inject constructor(
 
     private data class RestoreCounts(val records: Int, val photos: Int)
 
-    /**
-     * 用 Room 打开备份里的数据库（顺带跑迁移），再复制成单文件快照。
-     * 之后用 ATTACH + INSERT SELECT 整表替换，避免逐行映射和字段遗漏。
-     */
-    private fun migrateRestoredDb(workName: String, cleanDb: File): RestoreCounts? {
-        // 只清 journal：inspect 已经把数据库写到 getDatabasePath(workName) 了。
-        listOf("-wal", "-shm", "-journal").forEach { suffix ->
-            context.getDatabasePath(workName + suffix).delete()
-        }
-        val temp = Room.databaseBuilder(context, AppDatabase::class.java, workName)
-            .addMigrations(*Migrations.ALL)
-            .build()
-        try {
-            temp.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").close()
-        } catch (e: Exception) {
-            android.util.Log.w(TAG, "restored db is not usable", e)
-            return null
-        } finally {
-            runCatching { temp.close() }
-        }
+    /** 恢复只接受当前基线：旧库没有迁移链，版本不匹配直接拒绝。 */
+    private fun restoredDbVersion(workName: String): Int? {
         val dbFile = context.getDatabasePath(workName)
-        runCatching { dbFile.copyTo(cleanDb, overwrite = true) }.getOrElse { return null }
+        if (!dbFile.isFile || dbFile.length() == 0L) return null
         return runCatching {
+            SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { sqlite ->
+                sqlite.rawQuery("PRAGMA user_version", null).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getInt(0) else null
+                }
+            }
+        }.getOrNull()
+    }
+
+    /** 把已校验的恢复库复制成单文件快照，供 ATTACH 整表替换使用。 */
+    private fun copyRestoredDb(workName: String, cleanDb: File): RestoreCounts? {
+        val dbFile = context.getDatabasePath(workName)
+        return runCatching {
+            dbFile.copyTo(cleanDb, overwrite = true)
             val sqlite = SQLiteDatabase.openDatabase(cleanDb.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
             try {
                 RestoreCounts(

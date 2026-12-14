@@ -12,11 +12,11 @@ data class MonthCount(val month: String, val count: Int)
 
 data class SumRow(val total: Int?, val count: Int?)
 
-/** 统计用：一条记录关联到一个字典项的原始行（kind + record + item）。 */
+/** 统计用：一条记录关联到一个字典项的原始行（kind + record + 规范 label）。 */
 data class DictionaryRefRow(
     val kind: String,
     val recordId: String,
-    val itemId: String,
+    val label: String,
 )
 
 /**
@@ -118,7 +118,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT x.kind AS kind, r.id AS recordId, x.item_id AS itemId FROM record r
+        SELECT x.kind AS kind, r.id AS recordId, x.label AS label FROM record r
         JOIN record_dictionary_ref x ON x.record_id = r.id
         WHERE r.deleted_at IS NULL AND r.timestamp BETWEEN :from AND :to
           AND (:soloOnly = 0 OR r.is_solo = 1)

@@ -4,10 +4,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
-import androidx.room.testing.MigrationTestHelper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
+import com.mysecret.intimatetracker.data.db.APP_DB_VERSION
 import com.mysecret.intimatetracker.data.db.AppDatabase
 import com.mysecret.intimatetracker.data.db.DefaultDictionaryCallback
 import com.mysecret.intimatetracker.data.db.DictionaryEntity
@@ -40,7 +39,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -48,22 +46,16 @@ import java.security.MessageDigest
 import java.util.UUID
 
 /**
- * 单设备备份 / 恢复的端到端行为（v7：dictionary_item + record_dictionary_ref）：
+ * 单设备备份 / 恢复的端到端行为（当前基线：dictionary_item + record_dictionary_ref）：
  * - 备份只上传，不下载合并；照片按文件增量上传；
  * - 内容没变时零网络请求；
  * - 恢复是整包替换（包括设置与两张新字典表），不是 LWW 合并，恢复后不自动补默认项；
  * - 备份包不含 settings 行 / tombstone / 旧字典表；
- * - 旧 v6 备份在恢复时会跑 Room 迁移（6→7）后再整包替换；
+ * - 恢复只接受当前基线；旧版本备份不再迁移、不再读取；
  * - 加密包必须用正确口令；恢复后缺图能补齐，云端孤儿媒体能清理。
  */
 @RunWith(AndroidJUnit4::class)
 class BackupFlowTest {
-
-    @get:Rule
-    val helper = MigrationTestHelper(
-        InstrumentationRegistry.getInstrumentation(),
-        AppDatabase::class.java,
-    )
 
     private lateinit var appContext: Context
     private lateinit var testContext: Context
@@ -114,8 +106,6 @@ class BackupFlowTest {
         secureStore.setBackupPassphrase("")
         if (db.isOpen) db.close()
         appContext.deleteDatabase(dbName)
-        runCatching { InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(V6_DB_NAME) }
-        appContext.deleteDatabase(V6_DB_NAME)
         filesRoot.deleteRecursively()
         cacheRoot.deleteRecursively()
     }
@@ -322,7 +312,7 @@ class BackupFlowTest {
     }
 
     /**
-     * 快照内容本身：包含 v7 新表与数据；不含 settings 行、tombstone 与旧字典表。
+     * 快照内容本身：包含当前基线表与数据；不含 settings 行、tombstone 与旧字典表。
      */
     @Test
     fun backup_snapshot_contains_new_dictionary_tables_and_no_tombstone_or_settings() = runBlocking {
@@ -358,7 +348,7 @@ class BackupFlowTest {
                 buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
             }
             assertTrue(
-                "快照应包含 v7 新表：$tables",
+                "快照应包含当前基线表：$tables",
                 tables.containsAll(setOf("dictionary_item", "record_dictionary_ref", "record_partner_cross_ref")),
             )
             legacyTables.forEach { table ->
@@ -381,7 +371,7 @@ class BackupFlowTest {
             }
             sqlite.rawQuery("PRAGMA user_version", null).use { cursor ->
                 assertTrue(cursor.moveToFirst())
-                assertEquals("快照数据库是 v7", 7, cursor.getInt(0))
+                assertEquals("快照数据库是当前基线", APP_DB_VERSION, cursor.getInt(0))
             }
         } finally {
             sqlite.close()
@@ -429,7 +419,7 @@ class BackupFlowTest {
         assertNull("备份之后新增的记录应被清掉", db.recordDao().findIncludingDeleted("r2"))
         assertEquals("设置必须随备份恢复", "DARK", db.settingsDao().get("theme.mode"))
 
-        // v7：两张字典表参与整包替换，恢复到备份时的精确状态（不自动补默认项、不保留备份后改动）。
+        // 当前基线：两张字典表参与整包替换，恢复到备份时的精确状态（不自动补默认项、不保留备份后改动）。
         assertEquals("dictionary_item 应精确恢复成备份时状态", dictionaryBefore, dictionarySnapshot())
         assertEquals("record_dictionary_ref 应精确恢复（含 label 快照）", linksBefore, linkSnapshot("r1"))
         assertEquals("默认 38 + 自建 1 = 39 行，不额外补种", 39, db.dictionaryDao().all().size)
@@ -542,6 +532,34 @@ class BackupFlowTest {
     }
 
     @Test
+    fun restore_rejects_backup_from_old_database_baseline() = runBlocking {
+        record("r1", 1_000)
+        assertTrue(backup() is BackupResult.Success)
+        val zip = currentZip()
+
+        // 把备份里的库改成旧基线（v7）：manifest 格式仍合法，但数据库版本不再是当前基线。
+        val oldDb = File(cacheRoot, "old-baseline.db")
+        val inspection = BackupArchive.inspect(zip, oldDb)!!
+        SQLiteDatabase.openDatabase(oldDb.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { sqlite ->
+            sqlite.execSQL("PRAGMA user_version = 7")
+        }
+        val oldZip = File(cacheRoot, "old-baseline.zip")
+        BackupArchive.pack(
+            dbFile = oldDb,
+            manifest = inspection.manifest.copy(
+                schemaVersion = BACKUP_SCHEMA_VERSION,
+                dbBytes = oldDb.length(),
+                dbSha256 = sha256(oldDb),
+            ),
+            settings = inspection.settings,
+            target = oldZip,
+        )
+
+        assertEquals(RestoreOutcome.TooOld(7), manager.restoreFromLocalFile(oldZip))
+        assertNotNull("旧基线备份被拒绝后本机记录仍在", db.recordDao().find("r1"))
+    }
+
+    @Test
     fun restore_reports_missing_photos_and_fill_downloads_them() = runBlocking {
         record("r1", 1_000)
         photo("r1")
@@ -575,166 +593,15 @@ class BackupFlowTest {
     }
 
     // ---------------------------------------------------------------------
-    // 旧 v6 备份经迁移恢复
-    // ---------------------------------------------------------------------
-
-    /**
-     * 旧 v6 包（旧四表 / 四关联 / tombstone / 旧列）恢复时必须先经 Room 迁移到 v7 再整表替换：
-     * 数据原样搬进新表、旧表与墓碑消失、恢复后不补 38 个默认项。
-     */
-    @Test
-    fun restore_migrates_v6_backup_into_v7_tables_without_reseeding_defaults() = runBlocking {
-        // 1) 用 v6 schema 造一份旧备份。
-        helper.createDatabase(V6_DB_NAME, 6).use { v6 ->
-            v6.execSQL(
-                "INSERT INTO sex_type (id, name, emoji, notes, is_builtin, sort_order, created_at, updated_at, deleted_at) " +
-                    "VALUES ('st_old', '旧类型', '❤️', '旧备注', 1, 1, 1000, 1000, NULL)",
-            )
-            v6.execSQL(
-                "INSERT INTO position (id, name, notes, is_builtin, sort_order, created_at, updated_at, deleted_at) " +
-                    "VALUES ('pos_old', '旧姿势', '旧姿势备注', 1, 2, 1000, 1000, NULL)",
-            )
-            v6.execSQL(
-                "INSERT INTO toy (id, name, notes, is_builtin, sort_order, created_at, updated_at, deleted_at) " +
-                    "VALUES ('toy_old', '旧玩具', NULL, 1, 3, 1000, 1000, NULL)",
-            )
-            v6.execSQL(
-                "INSERT INTO location (id, name, notes, is_builtin, sort_order, created_at, updated_at, deleted_at) " +
-                    "VALUES ('loc_old', '旧地点', NULL, 1, 4, 1000, 1000, NULL)",
-            )
-            v6.execSQL(
-                "INSERT INTO partner (id, name, gender, relationship_type, avatar_path, notes, is_archived, sort_order, created_at, updated_at, deleted_at) " +
-                    "VALUES ('p_old', '旧伴侣', 'FEMALE', 'LOVER', NULL, NULL, 0, 1, 1000, 1000, NULL)",
-            )
-            v6.execSQL(
-                "INSERT INTO record (id, timestamp, icon, duration_minutes, satisfaction, initiator, protection_used, " +
-                    "my_orgasm_count, partner_orgasm_count, is_solo, notes, created_at, updated_at, deleted_at) " +
-                    "VALUES ('r_old', 1000, NULL, NULL, NULL, NULL, NULL, 1, 0, 0, NULL, 1000, 1000, NULL)",
-            )
-            v6.execSQL(
-                "INSERT INTO photo (id, record_id, rel_path, width, height, size_bytes, created_at, updated_at, deleted_at) " +
-                    "VALUES ('ph_old', 'r_old', 'images/2026/01/old.jpg', NULL, NULL, NULL, 1000, 1000, NULL)",
-            )
-            v6.execSQL("INSERT INTO record_partner_cross_ref (record_id, partner_id, label) VALUES ('r_old', 'p_old', '旧伴侣')")
-            v6.execSQL("INSERT INTO record_sex_type_cross_ref (record_id, sex_type_id, label) VALUES ('r_old', 'st_old', '旧类型')")
-            v6.execSQL("INSERT INTO record_position_cross_ref (record_id, position_id, label) VALUES ('r_old', 'pos_old', '旧姿势')")
-            v6.execSQL("INSERT INTO record_toy_cross_ref (record_id, toy_id, label) VALUES ('r_old', 'toy_old', '旧玩具')")
-            v6.execSQL("INSERT INTO record_location_cross_ref (record_id, location_id, label) VALUES ('r_old', 'loc_old', '旧地点')")
-            v6.execSQL("INSERT INTO tombstone (table_name, row_id, deleted_at) VALUES ('sex_type', 'st_legacy', 1200)")
-        }
-        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
-        val sourcePath = targetContext.getDatabasePath(V6_DB_NAME)
-        assertTrue("v6 源库应已创建：$sourcePath", sourcePath.isFile)
-        val v6File = File(cacheRoot, "v6-source.db")
-        checkpointAndCopy(sourcePath, v6File)
-        runCatching { targetContext.deleteDatabase(V6_DB_NAME) }
-        assertTrue("复制出的 v6 库应非空", v6File.length() > 0)
-
-        val manifest = SnapshotManifest(
-            schemaVersion = BACKUP_SCHEMA_VERSION,
-            appVersion = "1.14.0",
-            createdAt = 1_000,
-            records = 1,
-            photos = 1,
-            mediaFiles = 1,
-            dbBytes = v6File.length(),
-            dbSha256 = sha256(v6File),
-            encrypted = false,
-        )
-        val zip = File(cacheRoot, "v6-backup.zip")
-        BackupArchive.pack(
-            dbFile = v6File,
-            manifest = manifest,
-            settings = mapOf("theme.mode" to "DARK"),
-            target = zip,
-        )
-
-        // 2) 当前 v7 库有 38 个默认项 + 本地新数据；恢复后应被旧包整包替换。
-        assertEquals("当前库默认项由回调写入", 38, db.dictionaryDao().all().size)
-        addDictionary(DictionaryKind.LOCATION, "本地项", null)
-        record("r_local", 9_000)
-        db.settingsDao().put(SettingEntity("theme.mode", "LIGHT"))
-
-        val outcome = manager.restoreFromLocalFile(zip)
-        assertTrue("旧 v6 备份应能迁移到 v7 并恢复：$outcome", outcome is RestoreOutcome.Replaced)
-        val replaced = outcome as RestoreOutcome.Replaced
-        assertEquals(1, replaced.records)
-        assertEquals(1, replaced.photos)
-        assertEquals("旧包照片文件不存在，应报告缺图", 1, replaced.missingMedia)
-
-        // 3) 新表数据来自 v6 迁移，而不是默认项 seed。
-        val dict = db.dictionaryDao().all()
-        assertEquals("迁移后只有旧库 4 个字典项，不能补 38 个默认项", 4, dict.size)
-        assertEquals(
-            mapOf("location" to "旧地点", "position" to "旧姿势", "sex_type" to "旧类型", "toy" to "旧玩具"),
-            dict.associate { it.kind to it.name },
-        )
-        assertEquals(
-            "旧 id 原样保留（不是重新生成的默认项）",
-            setOf("loc_old", "pos_old", "st_old", "toy_old"),
-            dict.map { it.id }.toSet(),
-        )
-        assertEquals(
-            "name_key 在恢复迁移时按应用规则重算",
-            setOf("旧地点", "旧姿势", "旧类型", "旧玩具"),
-            dict.map { it.nameKey }.toSet(),
-        )
-        dict.forEach { assertNull("旧库四项都没有软删", it.deletedAt) }
-
-        val linkRows = db.recordDao().dictionaryLinkRows("r_old")
-        assertEquals(4, linkRows.size)
-        assertEquals(
-            setOf(
-                Triple(DictionaryKind.LOCATION.key, "loc_old", "旧地点"),
-                Triple(DictionaryKind.POSITION.key, "pos_old", "旧姿势"),
-                Triple(DictionaryKind.SEX_TYPE.key, "st_old", "旧类型"),
-                Triple(DictionaryKind.TOY.key, "toy_old", "旧玩具"),
-            ),
-            linkRows.map { Triple(it.kind, it.itemId, it.label) }.toSet(),
-        )
-        assertEquals(listOf("toy_old"), db.recordDao().dictionaryIds("r_old", DictionaryKind.TOY.key))
-
-        // 旧记录 / 伴侣 / 照片 / 设置保留；本地数据被替换掉。
-        assertNotNull("恢复的旧记录存在", db.recordDao().find("r_old"))
-        assertNotNull("恢复的伴侣存在", db.partnerDao().findIncludingDeleted("p_old"))
-        assertEquals("旧伴侣关联保留", 1, db.recordDao().partnerLinkCount("p_old"))
-        assertEquals("旧伴侣", db.recordDao().partnerLinkNames("r_old").single().name)
-        assertEquals("恢复的照片行存在", listOf("ph_old"), db.photoDao().byRecord("r_old").map { it.id })
-        assertEquals("设置随旧包恢复", "DARK", db.settingsDao().get("theme.mode"))
-        assertNull("本地记录被整包替换", db.recordDao().findIncludingDeleted("r_local"))
-        assertNull(
-            "本地自建字典项被整包替换",
-            db.dictionaryDao().byNameKey(DictionaryKind.LOCATION.key, dictionaryNameKey("本地项")),
-        )
-        assertNull(
-            "默认项不会在恢复后补种",
-            db.dictionaryDao().byNameKey(DictionaryKind.LOCATION.key, dictionaryNameKey("卧室")),
-        )
-        assertEquals("本地默认项被旧包 4 项替换，且未补种", 4, db.dictionaryDao().all().size)
-
-        // 4) 旧 schema 的表/墓碑不会出现在当前库；当前库仍是 v7。
-        val tables = tableNames()
-        assertTrue(tables.containsAll(setOf("dictionary_item", "record_dictionary_ref")))
-        legacyTables.forEach { table ->
-            assertFalse("恢复后主库不应出现旧表/墓碑：$table", tables.contains(table))
-        }
-        db.openHelper.writableDatabase.query("PRAGMA user_version").use { cursor ->
-            assertTrue(cursor.moveToFirst())
-            assertEquals("恢复后当前库仍是 v7", 7, cursor.getInt(0))
-        }
-        assertNotEquals("未恢复的设置值不应来自旧库", "LIGHT", db.settingsDao().get("theme.mode"))
-    }
-
-    // ---------------------------------------------------------------------
     // 整包替换顺序
     // ---------------------------------------------------------------------
 
     /**
      * `BackupManager.DELETE_ORDER / INSERT_ORDER` 必须恰好覆盖当前所有业务表（settings 除外），
-     * 且满足外键顺序：插入先父后子，删除先子后父。v7 换表后这条测试防止顺序表漏改。
+     * 且满足外键顺序：插入先父后子，删除先子后父。
      */
     @Test
-    fun table_replace_orders_cover_v7_tables_and_respect_foreign_keys() {
+    fun table_replace_orders_cover_current_tables_and_respect_foreign_keys() {
         val tables = businessTables().toSet()
         assertEquals(
             "替换的表 = 所有业务表 - settings（settings 走白名单单独恢复）",
@@ -765,8 +632,6 @@ class BackupFlowTest {
     }
 
     private companion object {
-        const val V6_DB_NAME = "backup-v6-source.db"
-
         val legacyTables = listOf(
             "tombstone",
             "sex_type", "position", "toy", "location",
