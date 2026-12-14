@@ -3,11 +3,14 @@ package com.mysecret.intimatetracker
 import com.mysecret.intimatetracker.data.db.CalendarEntry
 import com.mysecret.intimatetracker.data.repo.RhythmBand
 import com.mysecret.intimatetracker.data.repo.RhythmCalculator
+import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.RhythmSettings
 import com.mysecret.intimatetracker.domain.WhoSelection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -25,6 +28,9 @@ class RhythmCalculatorTest {
 
     private val now = LocalDate.of(2026, 10, 22).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
 
+    private fun localTime(now: Long = this.now): LocalTime =
+        LocalTime(zone, Clock.fixed(Instant.ofEpochMilli(now), zone))
+
     private fun entry(timestamp: Long, partner: String? = null, types: List<String> = emptyList()) =
         CalendarEntry(
             recordId = "r$timestamp",
@@ -37,7 +43,7 @@ class RhythmCalculatorTest {
     fun `days since last uses most recent day not today`() {
         val entries = listOf(entry(at(7)), entry(at(3)), entry(at(6)))
 
-        val stats = RhythmCalculator.compute(entries, RhythmSettings(), now, zone)
+        val stats = RhythmCalculator.compute(entries, RhythmSettings(), localTime())
 
         assertEquals(3, stats.daysSinceLast)
         assertEquals(LocalDate.of(2026, 10, 19), stats.lastDate)
@@ -47,7 +53,7 @@ class RhythmCalculatorTest {
     fun `same day record yields zero days`() {
         val entries = listOf(entry(at(0, hour = 1)))
 
-        val stats = RhythmCalculator.compute(entries, RhythmSettings(), now, zone)
+        val stats = RhythmCalculator.compute(entries, RhythmSettings(), localTime())
 
         assertEquals(0, stats.daysSinceLast)
     }
@@ -57,7 +63,7 @@ class RhythmCalculatorTest {
         // 10/15, 10/19, 10/21 → 间隔 4、2
         val entries = listOf(entry(at(7)), entry(at(3)), entry(at(1)))
 
-        val stats = RhythmCalculator.compute(entries, RhythmSettings(), now, zone)
+        val stats = RhythmCalculator.compute(entries, RhythmSettings(), localTime())
 
         assertEquals(4, stats.longestGapDays)
         assertEquals(3, stats.recordsInRange)
@@ -69,7 +75,7 @@ class RhythmCalculatorTest {
         val entries = listOf(entry(at(5)), entry(at(2), partner = "p1"))
         val settings = RhythmSettings(partnerOnly = true)
 
-        val stats = RhythmCalculator.compute(entries, settings, now, zone)
+        val stats = RhythmCalculator.compute(entries, settings, localTime())
 
         assertEquals(2, stats.daysSinceLast)
     }
@@ -79,7 +85,7 @@ class RhythmCalculatorTest {
         val entries = (0L..5L).map { entry(at(it)) }
         val settings = RhythmSettings(rangeDays = 3)
 
-        val stats = RhythmCalculator.compute(entries, settings, now, zone)
+        val stats = RhythmCalculator.compute(entries, settings, localTime())
 
         assertEquals(3, stats.recordsInRange)
         assertEquals(0, stats.daysSinceLast)
@@ -161,14 +167,14 @@ class RhythmCalculatorTest {
     @Test
     fun `range one disables usual range`() {
         val entries = listOf(entry(at(5)), entry(at(2), partner = "p1"))
-        val stats = RhythmCalculator.compute(entries, RhythmSettings(rangeDays = 1), now, zone)
+        val stats = RhythmCalculator.compute(entries, RhythmSettings(rangeDays = 1), localTime())
 
         assertNull(stats.usualRange)
         assertEquals(2, stats.daysSinceLast)
     }
     @Test
     fun `empty input yields null stats`() {
-        val stats = RhythmCalculator.compute(emptyList(), RhythmSettings(), now, zone)
+        val stats = RhythmCalculator.compute(emptyList(), RhythmSettings(), localTime())
 
         assertNull(stats.daysSinceLast)
         assertNull(stats.lastDate)
@@ -197,8 +203,7 @@ class RhythmCalculatorTest {
         val stats = RhythmCalculator.compute(
             entries.filter { onlyP1.matches(it.partnerIdList) },
             RhythmSettings(),
-            now,
-            zone,
+            localTime(),
         )
 
         assertEquals(10, stats.daysSinceLast)
@@ -217,8 +222,7 @@ class RhythmCalculatorTest {
         val stats = RhythmCalculator.compute(
             entries.filter { onlyP2.matches(it.partnerIdList) },
             RhythmSettings(),
-            now,
-            zone,
+            localTime(),
         )
 
         assertEquals(3, stats.daysSinceLast)
@@ -237,8 +241,7 @@ class RhythmCalculatorTest {
         val stats = RhythmCalculator.compute(
             entries.filter { onlySolo.matches(it.partnerIdList) },
             RhythmSettings(),
-            now,
-            zone,
+            localTime(),
         )
 
         assertEquals(7, stats.daysSinceLast)
@@ -252,7 +255,7 @@ class RhythmCalculatorTest {
             entry(at(3), partner = "p2"),
             entry(at(7), types = listOf("自慰")),
         )
-        val stats = RhythmCalculator.compute(entries, RhythmSettings(), now, zone)
+        val stats = RhythmCalculator.compute(entries, RhythmSettings(), localTime())
 
         assertEquals(3, stats.daysSinceLast)
         assertEquals(3, stats.recordsInRange)
@@ -270,8 +273,7 @@ class RhythmCalculatorTest {
         val stats = RhythmCalculator.compute(
             entries.filter { both.matches(it.partnerIdList) },
             RhythmSettings(),
-            now,
-            zone,
+            localTime(),
         )
 
         assertEquals("一个人与未选中的 p3 都不进多选并集", 2, stats.recordsInRange)

@@ -18,6 +18,7 @@ import com.mysecret.intimatetracker.data.repo.PhotoRepository
 import com.mysecret.intimatetracker.data.repo.SettingsRepository
 import com.mysecret.intimatetracker.data.repo.RecordDraft
 import com.mysecret.intimatetracker.data.repo.RecordRepository
+import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.RecordIcons
 import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import com.mysecret.intimatetracker.domain.model.Initiator
@@ -63,6 +64,7 @@ class AddRecordViewModel @Inject constructor(
     private val photos: PhotoRepository,
     private val settingsRepository: SettingsRepository,
     savedStateHandle: SavedStateHandle,
+    private val time: LocalTime = LocalTime.system(),
 ) : ViewModel() {
 
     private val recordId: String? = savedStateHandle.get<String>("recordId")?.takeIf { it.isNotBlank() }
@@ -72,7 +74,7 @@ class AddRecordViewModel @Inject constructor(
 
     val isEditing: Boolean = recordId != null
 
-    var form by mutableStateOf(RecordForm())
+    var form by mutableStateOf(RecordForm(timestamp = time.now()))
         private set
 
     /**

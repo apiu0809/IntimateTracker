@@ -1,10 +1,9 @@
 package com.mysecret.intimatetracker.data.repo
 
 import com.mysecret.intimatetracker.data.db.CalendarEntry
+import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.RhythmSettings
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /**
@@ -67,8 +66,7 @@ object RhythmCalculator {
     fun compute(
         entries: List<CalendarEntry>,
         settings: RhythmSettings = RhythmSettings(),
-        now: Long = System.currentTimeMillis(),
-        zone: ZoneId = ZoneId.systemDefault(),
+        time: LocalTime = LocalTime.system(),
     ): RhythmStats {
         val filtered = entries.filter { entry ->
             !settings.partnerOnly || entry.partnerIdList.isNotEmpty()
@@ -76,11 +74,11 @@ object RhythmCalculator {
         if (filtered.isEmpty()) return RhythmStats(null, null, null, null)
 
         val recordsPerDay: Map<LocalDate, List<CalendarEntry>> = filtered.groupBy {
-            Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate()
+            time.localDate(it.timestamp)
         }
         val allDays = recordsPerDay.keys.sorted()
         val days = allDays.takeLast(settings.rangeDays.coerceAtLeast(1))
-        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val today = time.today()
         val daysSince = ChronoUnit.DAYS.between(days.last(), today).toInt().coerceAtLeast(0)
         val gaps = days.zipWithNext { a, b -> ChronoUnit.DAYS.between(a, b).toInt() }
         val longest = gaps.maxOrNull()

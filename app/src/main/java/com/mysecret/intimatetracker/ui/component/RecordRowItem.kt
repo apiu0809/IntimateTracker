@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.db.RecordListRow
-import com.mysecret.intimatetracker.domain.RecordClock
 import com.mysecret.intimatetracker.ui.theme.PartnerColors
 import java.io.File
 
@@ -75,7 +74,7 @@ fun RecordRowItem(
         stringResource(R.string.record_solo_title)
     }
     val subtitle = buildList {
-        add(RecordClock.clock(record.timestamp))
+        add(formatRecordClock(record.timestamp))
         record.durationMinutes?.let { add("$it 分钟") }
         row.locationList.firstOrNull()?.let { add(it) }
         row.typeList.firstOrNull()?.let { add(it) }

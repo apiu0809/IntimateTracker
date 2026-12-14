@@ -68,7 +68,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.domain.ChineseDayLabels
 import com.mysecret.intimatetracker.domain.DayLabel
-import com.mysecret.intimatetracker.domain.RecordClock
+import com.mysecret.intimatetracker.domain.LocalTime
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -93,10 +93,12 @@ fun DateTimePickerDialog(
     onDismissRequest: () -> Unit,
     onConfirm: (date: LocalDate, hour: Int, minute: Int) -> Unit,
 ) {
-    val zone = remember { ZoneId.systemDefault() }
-    val initialDate = remember(initialTimestamp, zone) { RecordClock.localDate(initialTimestamp, zone) }
+    // 本地时间 module：时区、今天、初始日期与时分都从同一个 seam 来，选择器不再直接读系统时钟。
+    val time = remember { LocalTime.system() }
+    val zone = time.zone
+    val initialDate = remember(initialTimestamp, time) { time.localDate(initialTimestamp) }
     var selectedDate by remember { mutableStateOf(initialDate) }
-    val initialTime = remember(initialTimestamp, zone) { RecordClock.timeParts(initialTimestamp, zone) }
+    val initialTime = remember(initialTimestamp, time) { time.timeParts(initialTimestamp) }
     var hour by remember { mutableIntStateOf(initialTime.first) }
     var minute by remember { mutableIntStateOf(initialTime.second) }
 
@@ -107,7 +109,7 @@ fun DateTimePickerDialog(
     val displayedMonth by remember { derivedStateOf { monthAt(monthPager.settledPage) } }
     var pickingMonth by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val today = remember { LocalDate.now() }
+    val today = remember(time) { time.today() }
 
     Dialog(
         onDismissRequest = onDismissRequest,

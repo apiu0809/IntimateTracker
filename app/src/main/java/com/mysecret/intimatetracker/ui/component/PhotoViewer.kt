@@ -43,10 +43,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
+import com.mysecret.intimatetracker.domain.LocalTime
 import kotlinx.coroutines.launch
 import java.io.File
-import java.time.Instant
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -74,6 +73,7 @@ fun PhotoViewer(
 ) {
     if (photos.isEmpty()) return
     val context = LocalContext.current
+    val time = remember { LocalTime.system() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val pager = rememberPagerState(
         initialPage = startIndex.coerceIn(0, photos.lastIndex),
@@ -198,9 +198,7 @@ fun PhotoViewer(
                 }
             }
 
-            val date = Instant.ofEpochMilli(photos[pager.currentPage].timestamp)
-                .atZone(ZoneId.systemDefault())
-                .toLocalDate()
+            val date = time.localDate(photos[pager.currentPage].timestamp)
             Text(
                 text = viewerDate.format(date),
                 color = Color.White,

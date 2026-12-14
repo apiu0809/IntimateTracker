@@ -10,6 +10,7 @@ import com.mysecret.intimatetracker.data.db.RecordListRow
 import com.mysecret.intimatetracker.data.repo.PartnerRepository
 import com.mysecret.intimatetracker.data.repo.PhotoRepository
 import com.mysecret.intimatetracker.data.repo.RecordRepository
+import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.WhoSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,10 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneId
 import javax.inject.Inject
 
 data class HistoryDay(
@@ -68,9 +67,8 @@ class HistoryViewModel @Inject constructor(
     private val repository: RecordRepository,
     private val photoRepository: PhotoRepository,
     partnerRepository: PartnerRepository,
+    private val time: LocalTime = LocalTime.system(),
 ) : ViewModel() {
-
-    private val zone: ZoneId = ZoneId.systemDefault()
 
     var filter by mutableStateOf(HistoryFilter())
         private set
@@ -85,8 +83,8 @@ class HistoryViewModel @Inject constructor(
         filterFlow,
     ) { rows, active ->
         rows
-            .filter { active.matches(it, toDate(it.record.timestamp)) }
-            .groupBy { toDate(it.record.timestamp) }
+            .filter { active.matches(it, time.localDate(it.record.timestamp)) }
+            .groupBy { time.localDate(it.record.timestamp) }
             .toSortedMap(compareByDescending { it })
             .map { (date, dayRows) ->
                 HistoryDay(date, dayRows.sortedByDescending { it.record.timestamp })
@@ -140,7 +138,4 @@ class HistoryViewModel @Inject constructor(
     fun setStart(date: LocalDate?) = applyFilter(filter.withStart(date))
 
     fun setEnd(date: LocalDate?) = applyFilter(filter.withEnd(date))
-
-    private fun toDate(timestamp: Long): LocalDate =
-        Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
 }

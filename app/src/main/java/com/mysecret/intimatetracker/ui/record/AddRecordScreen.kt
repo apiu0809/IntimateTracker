@@ -91,7 +91,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.repo.FormField
-import com.mysecret.intimatetracker.domain.RecordClock
+import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.model.Initiator
 import com.mysecret.intimatetracker.domain.model.Protection
 import com.mysecret.intimatetracker.ui.component.AppBottomSheet
@@ -102,12 +102,12 @@ import com.mysecret.intimatetracker.ui.component.MultiChipGroup
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
 import com.mysecret.intimatetracker.ui.component.StarRating
 import com.mysecret.intimatetracker.ui.component.Stepper
+import com.mysecret.intimatetracker.ui.component.formatRecordClock
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val dateFormat = SimpleDateFormat("M月d日 EEEE", Locale.SIMPLIFIED_CHINESE)
+private val dateFormatter = DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.SIMPLIFIED_CHINESE)
 
 private val emojiGroups: List<Pair<String, List<String>>> = listOf(
     "基本" to listOf("🌟", "⭐", "🌧️", "🖐️", "💬", "🔥"),
@@ -135,6 +135,8 @@ fun AddRecordScreen(
     val positions by viewModel.positions.collectAsStateWithLifecycle()
     val locations by viewModel.locations.collectAsStateWithLifecycle()
     val toys by viewModel.toys.collectAsStateWithLifecycle()
+    // 本地时间 module：副标题的日期 / 时刻与选择器写回都走同一个 seam。
+    val time = remember { LocalTime.system() }
 
     val unsetLabel = stringResource(R.string.common_unset)
     var showMomentPicker by remember { mutableStateOf(false) }
@@ -143,7 +145,7 @@ fun AddRecordScreen(
     ScreenScaffold(
         title = stringResource(if (viewModel.isEditing) R.string.record_edit else R.string.record_new),
         // 日期与时刻同一个弹窗里选：点这一行打开月历 + 时 / 分滚轮。
-        subtitle = "${dateFormat.format(Date(form.timestamp))} · ${RecordClock.clock(form.timestamp)}",
+        subtitle = "${dateFormatter.format(time.localDate(form.timestamp))} · ${formatRecordClock(form.timestamp, time)}",
         onSubtitleClick = { showMomentPicker = true },
         onBack = onClose,
         closeIcon = true,
@@ -485,7 +487,7 @@ fun AddRecordScreen(
             onConfirm = { date, hour, minute ->
                 // 月历给日期、滚轮给时分，一起写回；秒 / 毫秒清零。
                 viewModel.update {
-                    it.copy(timestamp = RecordClock.atLocal(date, hour, minute))
+                    it.copy(timestamp = time.atLocal(date, hour, minute))
                 }
                 showMomentPicker = false
             },

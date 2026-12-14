@@ -4,20 +4,19 @@ import com.mysecret.intimatetracker.data.db.DictionaryRefRow
 import com.mysecret.intimatetracker.data.db.PartnerEntity
 import com.mysecret.intimatetracker.data.db.PartnerRefRow
 import com.mysecret.intimatetracker.data.db.RecordEntity
+import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.WhoSelection
 import com.mysecret.intimatetracker.domain.dictionaryNameKey
 import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import com.mysecret.intimatetracker.domain.model.Protection
 import com.mysecret.intimatetracker.domain.partnerDisplayName
-import java.time.Instant
 import java.time.YearMonth
-import java.time.ZoneId
 import java.util.Locale
 
 /**
  * 统计报告：从「一次范围加载」得到的记录 / 字典关联 / 伴侣关联 / 伴侣行，纯计算全部指标。
  *
- * 不访问 DB、不读系统时间；时间口径（星期、月度）只看传入的 [ZoneId]。
+ * 不访问 DB、不读系统时间；时间口径（星期、月度）只看传入的 [LocalTime]（本地日期换算也走它）。
  * 统计口径见 `docs/ARCHITECTURE.md` §5 与 `docs/adr/0003-unified-who-selection.md`。
  */
 object StatsReport {
@@ -28,7 +27,7 @@ object StatsReport {
         partnerRefs: List<PartnerRefRow>,
         partners: List<PartnerEntity>,
         who: WhoSelection,
-        zone: ZoneId,
+        time: LocalTime,
     ): StatsSnapshot {
         // DAO 已按 deleted_at IS NULL 过滤；纯函数再兜底一次，保证直接喂原始数据也不会把软删记录算进来。
         val liveRecords = records.filter { it.deletedAt == null }
@@ -96,9 +95,9 @@ object StatsReport {
         val durationByMonth = HashMap<YearMonth, Int>()
         val orgasmByMonth = HashMap<YearMonth, Int>()
         scoped.forEach { record ->
-            val local = Instant.ofEpochMilli(record.timestamp).atZone(zone)
-            weekdays[local.dayOfWeek.value - 1] += 1 // 0=周一 … 6=周日
-            val month = YearMonth.from(local)
+            val localDate = time.localDate(record.timestamp)
+            weekdays[localDate.dayOfWeek.value - 1] += 1 // 0=周一 … 6=周日
+            val month = YearMonth.from(localDate)
             activityByMonth[month] = (activityByMonth[month] ?: 0) + 1
             durationByMonth[month] = (durationByMonth[month] ?: 0) + (record.durationMinutes ?: 0)
             orgasmByMonth[month] = (orgasmByMonth[month] ?: 0) + record.myOrgasmCount

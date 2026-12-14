@@ -74,6 +74,8 @@ import kotlinx.coroutines.launch
 import com.mysecret.intimatetracker.data.repo.MonthPoint
 import com.mysecret.intimatetracker.data.repo.NamedCount
 import com.mysecret.intimatetracker.data.repo.StatsSnapshot
+import com.mysecret.intimatetracker.domain.LocalTime
+import com.mysecret.intimatetracker.domain.StatsPeriod
 import com.mysecret.intimatetracker.domain.WHO_SELECTION_LIMIT
 import com.mysecret.intimatetracker.domain.WhoSelection
 import com.mysecret.intimatetracker.ui.component.AppBottomSheet
@@ -99,6 +101,16 @@ private val tabs = listOf(
     StatsTab(R.string.stats_tab_duration),
 )
 
+/** 期间下拉的中文标签；顺序与 [StatsPeriod.entries] 一致（最近7天 → 全部时间）。 */
+private fun StatsPeriod.label(): String = when (this) {
+    StatsPeriod.LAST_7 -> "最近7天"
+    StatsPeriod.LAST_30 -> "最近30天"
+    StatsPeriod.MONTH_COMPARE -> "逐月比较"
+    StatsPeriod.YEAR_COMPARE -> "逐年比较"
+    StatsPeriod.CUSTOM -> "自订比较"
+    StatsPeriod.ALL -> "全部时间"
+}
+
 @Composable
 fun StatisticsScreen(viewModel: StatisticsViewModel = hiltViewModel()) {
     val statsData by viewModel.data.collectAsStateWithLifecycle()
@@ -109,6 +121,8 @@ fun StatisticsScreen(viewModel: StatisticsViewModel = hiltViewModel()) {
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val scope = rememberCoroutineScope()
     val motion = MaterialTheme.motionScheme
+    // 本地时间 module：自订比较的默认日期与 DatePicker 桥接都走同一个时区口径。
+    val time = remember { LocalTime.system() }
 
     ScreenScaffold(title = stringResource(R.string.stats_title)) { modifier ->
         Column(modifier = modifier.fillMaxSize()) {
@@ -181,6 +195,7 @@ fun StatisticsScreen(viewModel: StatisticsViewModel = hiltViewModel()) {
 
     if (showCustomRange) {
         CustomRangeDialog(
+            time = time,
             onDismiss = { showCustomRange = false },
             onConfirm = { start, end ->
                 viewModel.setCustomRange(start, end)
@@ -213,12 +228,12 @@ private fun FilterRow(
     ) {
         FilterChipBox(
             caption = "期间",
-            label = period.label,
+            label = period.label(),
             modifier = Modifier.weight(1f),
         ) { dismiss ->
             StatsPeriod.entries.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(option.label) },
+                    text = { Text(option.label()) },
                     onClick = {
                         onPeriod(option)
                         dismiss()
@@ -798,11 +813,12 @@ private fun WeekdayChart(counts: List<Int>) {
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CustomRangeDialog(
+    time: LocalTime,
     onDismiss: () -> Unit,
     onConfirm: (java.time.LocalDate, java.time.LocalDate) -> Unit,
 ) {
-    var start by remember { mutableStateOf(java.time.LocalDate.now().minusDays(29)) }
-    var end by remember { mutableStateOf(java.time.LocalDate.now()) }
+    var start by remember(time) { mutableStateOf(time.today().minusDays(29)) }
+    var end by remember(time) { mutableStateOf(time.today()) }
     var picking by remember { mutableIntStateOf(0) }
     val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy年M月d日")
 
@@ -841,16 +857,14 @@ private fun CustomRangeDialog(
 
     if (picking != 0) {
         val state = androidx.compose.material3.rememberDatePickerState(
-            initialSelectedDateMillis = (if (picking == 1) start else end)
-                .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(),
+            initialSelectedDateMillis = time.dateToPickerMillis(if (picking == 1) start else end),
         )
         androidx.compose.material3.DatePickerDialog(
             onDismissRequest = { picking = 0 },
             confirmButton = {
                 TextButton(onClick = {
                     state.selectedDateMillis?.let { millis ->
-                        val picked = java.time.Instant.ofEpochMilli(millis)
-                            .atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                        val picked = time.pickerMillisToDate(millis)
                         if (picking == 1) start = picked else end = picked
                     }
                     picking = 0

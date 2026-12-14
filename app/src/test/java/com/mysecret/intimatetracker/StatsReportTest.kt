@@ -8,6 +8,7 @@ import com.mysecret.intimatetracker.data.repo.MonthPoint
 import com.mysecret.intimatetracker.data.repo.NamedCount
 import com.mysecret.intimatetracker.data.repo.StatsReport
 import com.mysecret.intimatetracker.data.repo.StatsSnapshot
+import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.WhoSelection
 import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import com.mysecret.intimatetracker.domain.model.Initiator
@@ -27,6 +28,7 @@ import java.time.ZonedDateTime
 class StatsReportTest {
 
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
+    private val time = LocalTime(zone)
 
     private fun local(year: Int, month: Int, day: Int, hour: Int = 12, minute: Int = 0): Long =
         ZonedDateTime.of(year, month, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
@@ -81,8 +83,8 @@ class StatsReportTest {
         partnerRefs: List<PartnerRefRow> = emptyList(),
         partners: List<PartnerEntity> = emptyList(),
         who: WhoSelection = WhoSelection(),
-        zone: ZoneId = this.zone,
-    ): StatsSnapshot = StatsReport.build(records, dictionaryRefs, partnerRefs, partners, who, zone)
+        time: LocalTime = this.time,
+    ): StatsSnapshot = StatsReport.build(records, dictionaryRefs, partnerRefs, partners, who, time)
 
     // ---------------------------------------------------------------------
     // 第一片：空输入 + 无筛选的总览与伴侣排行
@@ -547,12 +549,12 @@ class StatsReportTest {
             record("mon-after-midnight", local(2025, 1, 13, 0, 30)), // 上海周一 00:30，UTC 仍是周日
         )
 
-        val shanghai = report(records, zone = zone)
+        val shanghai = report(records)
         assertEquals("数组顺序是周一..周日", listOf(3, 1, 1, 1, 1, 1, 1), shanghai.weekdays)
         assertEquals("星期分布总和 = total", 9, shanghai.weekdays.sum())
 
         // 同一个时间戳换 UTC：周一 00:30 的上海记录落到 UTC 周日，周一 00:30 那条也回到周日。
-        val utc = report(records, zone = ZoneId.of("UTC"))
+        val utc = report(records, time = LocalTime(ZoneId.of("UTC")))
         assertEquals(listOf(1, 1, 1, 1, 1, 1, 3), utc.weekdays)
         assertEquals(9, utc.weekdays.sum())
     }
@@ -571,7 +573,7 @@ class StatsReportTest {
             record("mar", local(2025, 3, 1, 0, 0), duration = 5, myOrgasm = 0),
         )
 
-        val shanghai = report(records, zone = zone)
+        val shanghai = report(records)
         assertEquals(
             listOf(
                 MonthPoint("2024-12", 1),
@@ -603,7 +605,7 @@ class StatsReportTest {
         )
 
         // 换 UTC：月边界随传入时区变化（上海 2/1 00:30 与 3/1 00:00 都落回前一个月）。
-        val utc = report(records, zone = ZoneId.of("UTC"))
+        val utc = report(records, time = LocalTime(ZoneId.of("UTC")))
         assertEquals(
             listOf(
                 MonthPoint("2024-12", 1),

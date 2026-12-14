@@ -68,17 +68,16 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import coil3.compose.AsyncImage
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.db.RecordEntity
-import com.mysecret.intimatetracker.domain.RecordClock
+import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.model.Initiator
 import com.mysecret.intimatetracker.domain.model.Protection
 import com.mysecret.intimatetracker.ui.component.EmptyState
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
+import com.mysecret.intimatetracker.ui.component.formatRecordClock
 import com.mysecret.intimatetracker.ui.component.pressScale
 import com.mysecret.intimatetracker.ui.component.rememberAnimationsEnabled
 import com.mysecret.intimatetracker.ui.theme.PartnerColors
 import java.io.File
-import java.time.Instant
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -101,15 +100,15 @@ fun RecordDetailScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmDeletePhoto by remember { mutableStateOf<com.mysecret.intimatetracker.data.db.PhotoEntity?>(null) }
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
+    // 本地时间 module：标题日期与副标题时刻都按同一个注入时区 / 时钟换算。
+    val time = remember { LocalTime.system() }
 
     ScreenScaffold(
         title = detail?.record?.let {
-            titleFormatter.format(
-                Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate(),
-            )
+            titleFormatter.format(time.localDate(it.timestamp))
         } ?: "",
         // 与记录行同一口径：日期在标题、具体时刻在副标题。
-        subtitle = detail?.record?.let { RecordClock.clock(it.timestamp) },
+        subtitle = detail?.record?.let { formatRecordClock(it.timestamp, time) },
         onBack = onBack,
         actions = {
             detail?.record?.let { record ->

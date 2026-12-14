@@ -8,6 +8,7 @@ import com.mysecret.intimatetracker.data.db.RecordLinkRow
 import com.mysecret.intimatetracker.data.db.RecordListRow
 import com.mysecret.intimatetracker.data.history.HistoryTruth
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
+import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.RecordLinkSelection
 import com.mysecret.intimatetracker.domain.RhythmSettings
 import com.mysecret.intimatetracker.domain.model.DictionaryKind
@@ -158,10 +159,10 @@ class RecordRepository @Inject constructor(
 
     suspend fun rhythm(
         settings: RhythmSettings = RhythmSettings(),
-        now: Long = System.currentTimeMillis(),
+        time: LocalTime = LocalTime.system(),
     ): RhythmStats = RhythmCalculator.compute(
         entries = db.recordDao().observeCalendar(0L, Long.MAX_VALUE).first(),
         settings = settings,
-        now = now,
+        time = time,
     )
 }

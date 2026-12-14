@@ -10,6 +10,7 @@ import com.mysecret.intimatetracker.data.db.PhotoEntity
 import com.mysecret.intimatetracker.data.repo.RecordDraft
 import com.mysecret.intimatetracker.data.repo.RecordRepository
 import com.mysecret.intimatetracker.data.sync.SyncTrigger
+import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.dictionaryNameKey
 import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import com.mysecret.intimatetracker.domain.model.Initiator
@@ -25,6 +26,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
 
 @RunWith(AndroidJUnit4::class)
 class RecordRepositoryTest {
@@ -33,6 +37,11 @@ class RecordRepositoryTest {
     private lateinit var repository: RecordRepository
     private val day = 86_400_000L
     private val base = 1_700_000_000_000L
+
+    private fun localTimeAt(timestamp: Long): LocalTime {
+        val zone = ZoneId.systemDefault()
+        return LocalTime(zone, Clock.fixed(Instant.ofEpochMilli(timestamp), zone))
+    }
 
     @Before
     fun setUp() = runBlocking {
@@ -283,7 +292,7 @@ class RecordRepositoryTest {
         repository.save(RecordDraft(timestamp = now - 8 * day))
         repository.save(RecordDraft(timestamp = now - 12 * day))
 
-        val stats = repository.rhythm(now = now)
+        val stats = repository.rhythm(time = localTimeAt(now))
         assertEquals(2, stats.daysSinceLast)
         assertEquals(4, stats.longestGapDays)
         assertEquals(3..5, stats.usualRange)
@@ -291,7 +300,7 @@ class RecordRepositoryTest {
 
     @Test
     fun rhythm_is_empty_when_no_records() = runBlocking {
-        val stats = repository.rhythm(now = base)
+        val stats = repository.rhythm(time = localTimeAt(base))
         assertNull(stats.daysSinceLast)
         assertNull(stats.longestGapDays)
         assertNull(stats.usualRange)

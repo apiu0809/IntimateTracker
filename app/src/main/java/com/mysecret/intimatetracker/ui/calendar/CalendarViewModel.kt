@@ -12,6 +12,7 @@ import com.mysecret.intimatetracker.data.repo.RecordRepository
 import com.mysecret.intimatetracker.data.repo.RhythmCalculator
 import com.mysecret.intimatetracker.data.repo.SettingsRepository
 import com.mysecret.intimatetracker.data.repo.RhythmStats
+import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.RecordIcons
 import com.mysecret.intimatetracker.domain.RhythmSettings
 import com.mysecret.intimatetracker.domain.WhoSelection
@@ -24,10 +25,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneId
 import javax.inject.Inject
 
 data class DayStyle(
@@ -44,10 +43,10 @@ class CalendarViewModel @Inject constructor(
     private val records: RecordRepository,
     private val settingsRepo: SettingsRepository,
     partnerRepository: PartnerRepository,
+    private val time: LocalTime = LocalTime.system(),
 ) : ViewModel() {
 
-    private val zone: ZoneId = ZoneId.systemDefault()
-    private val today: LocalDate = LocalDate.now()
+    private val today: LocalDate = time.today()
 
     var month by mutableStateOf(YearMonth.from(today))
         private set
@@ -74,13 +73,16 @@ class CalendarViewModel @Inject constructor(
     private val rhythmSettingsFlow = MutableStateFlow(RhythmSettings())
 
     val dayStyles: StateFlow<Map<LocalDate, DayStyle>> = combine(
-        monthFlow.flatMapLatest { ym -> records.observeCalendar(startOfMonth(ym), endOfMonth(ym)) },
+        monthFlow.flatMapLatest { ym ->
+            val window = time.monthWindow(ym)
+            records.observeCalendar(window.from, window.to)
+        },
         filterFlow,
     ) { entries, activeFilter ->
         entries
             .filter { activeFilter.matches(it.partnerIdList) }
             .sortedBy { it.timestamp }
-            .groupBy { toDate(it.timestamp) }
+            .groupBy { time.localDate(it.timestamp) }
             .mapValues { (_, list) ->
                 DayStyle(
                     icons = RecordIcons.forDay(list.map { it.icons }),
@@ -93,8 +95,8 @@ class CalendarViewModel @Inject constructor(
     /** 选中日的记录列表跟随筛选：开启筛选时只显示命中的记录。 */
     val dayRecords: StateFlow<List<RecordListRow>> = combine(
         dayFlow.flatMapLatest { date ->
-            val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
-            records.observeBetween(start, start + DAY_MILLIS - 1)
+            val window = time.dayWindow(date)
+            records.observeBetween(window.from, window.to)
         },
         filterFlow,
     ) { rows, activeFilter ->
@@ -125,7 +127,7 @@ class CalendarViewModel @Inject constructor(
                 filterFlow,
             ) { entries, settings, filter ->
                 // 节奏卡跟随日历筛选：只统计被筛选的记录
-                RhythmCalculator.compute(entries.filter { filter.matches(it.partnerIdList) }, settings)
+                RhythmCalculator.compute(entries.filter { filter.matches(it.partnerIdList) }, settings, time)
             }
                 .collect { rhythm = it }
         }
@@ -165,22 +167,9 @@ class CalendarViewModel @Inject constructor(
         rhythmSettingsFlow.value = next
         viewModelScope.launch {
             settingsRepo.saveRhythmSettings(next)
-            rhythm = records.rhythm(next)
+            rhythm = records.rhythm(next, time)
         }
     }
 
     fun isToday(date: LocalDate): Boolean = date == today
-
-    private fun toDate(timestamp: Long): LocalDate =
-        Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
-
-    private fun startOfMonth(ym: YearMonth): Long =
-        ym.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
-
-    private fun endOfMonth(ym: YearMonth): Long =
-        ym.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
-
-    companion object {
-        const val DAY_MILLIS = 86_400_000L
-    }
 }

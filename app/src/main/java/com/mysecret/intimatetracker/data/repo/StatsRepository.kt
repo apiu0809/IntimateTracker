@@ -1,8 +1,8 @@
 package com.mysecret.intimatetracker.data.repo
 
 import com.mysecret.intimatetracker.data.db.AppDatabase
+import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.WhoSelection
-import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -62,13 +62,13 @@ class StatsRepository @Inject constructor(
      *
      * - [who]：日历 / 历史 / 统计统一的多选「和谁」；无选择 = 全部，多选 = OR，
      *   「一个人」可与伴侣同选。筛选作用于**记录**。
-     * - [zone]：星期、月度序列等本地时间口径用的时区。
+     * - [time]：星期、月度序列与本地日期换算统一走本地时间 module（时钟 seam 在它里面）。
      */
     suspend fun load(
         from: Long,
         to: Long,
         who: WhoSelection,
-        zone: ZoneId = ZoneId.systemDefault(),
+        time: LocalTime = LocalTime.system(),
     ): StatsSnapshot {
         val dao = db.statsDao()
         return StatsReport.build(
@@ -77,7 +77,7 @@ class StatsRepository @Inject constructor(
             partnerRefs = dao.partnerRefsBetween(from, to),
             partners = db.partnerDao().allForSync(),
             who = who,
-            zone = zone,
+            time = time,
         )
     }
 }

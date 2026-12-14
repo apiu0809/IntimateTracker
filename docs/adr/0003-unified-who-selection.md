@@ -33,10 +33,10 @@ data class WhoSelection(
 - `WHO_SELECTION_LIMIT = 5`：与 5 色色板等宽，一个人也占一个槽位；槽位按勾选顺序分配，取消只释放自己那格，重新勾选取当前最小空闲槽；选满后未选项置灰。
 - 匹配仍走 `domain/WhoFilter.kt` 的 `matchesWho`，由 `WhoSelection.matches(recordPartnerIds)` 统一调用。
 - `retainAvailable(availablePartnerIds)` 负责剔除被彻底删除的伴侣；三处 ViewModel 在可筛选列表变化时调用它，软删 / 归档仍保留在原槽位。
-- 5 色槽位与 5 项上限由 `WhoSelection` 拥有；日历的环色规则（`RingColor.kt`）、历史的日期范围、统计的期间与对比区间仍留在各自 adapter，不进入选择 module。
+- 5 色槽位与 5 项上限由 `WhoSelection` 拥有；日历的环色规则（`RingColor.kt`）、历史的日期范围输入仍留在各自 adapter；统计期间与对比区间在候选 03 起改由 `LocalTime.statsWindow` 计算（见 [ADR-0004](0004-local-time-module.md)），不进入选择 module。
 - 共享 UI `ui/component/WhoFilterSection.kt` 提供 5 色参考块、`未筛选 / 已选 X/5`、彩色 chip 与选满置灰，日历 / 历史 / 统计三处复用；筛选标签继续由 `PartnerEntity.filterLabel()` 渲染。
 
-`CalendarFilter` 与 `StatsTarget` 被删除；`HistoryFilter` 变为 `(who, start, end)`，`StatsQuery` 变为 `(period, who, start, end)`。
+`CalendarFilter` 与 `StatsTarget` 被删除；`HistoryFilter` 变为 `(who, start, end)`，`StatsQuery` 变为 `(period, who, customStart, customEnd)`（候选 03 起自订起止为 `LocalDate?`，见 [ADR-0004](0004-local-time-module.md)）。
 
 ### 2. 删除 `record.is_solo`
 
@@ -50,7 +50,7 @@ data class WhoSelection(
   - `recordsBetween`
   - `dictionaryRefsBetween`
   - `partnerRefsBetween`
-- `StatsReport.build(records, dictionaryRefs, partnerRefs, partners, who, zone)` 是纯函数，不访问数据库；在内存中完成 who 过滤与全部指标（总览、字典排行、主动方、星期、月度序列、伴侣排行）。`StatsRepository.load(from, to, who, zone)` 只负责加载 3 份范围数据 + `partnerDao().allForSync()`，然后调用它。
+- `StatsReport.build(records, dictionaryRefs, partnerRefs, partners, who, time)` 是纯函数，不访问数据库；在内存中完成 who 过滤与全部指标（总览、字典排行、主动方、星期、月度序列、伴侣排行）。`StatsRepository.load(from, to, who, time)` 只负责加载 3 份范围数据 + `partnerDao().allForSync()`，然后调用它。（候选 03 起 `zone: ZoneId` 参数改为本地时间 module 的 `time: LocalTime`，见 [ADR-0004](0004-local-time-module.md)。）
 - 统计口径：
   - **作用域** = 时间范围内、且命中 `who` 的记录；多选 OR；无选择包含一个人。
   - **一个人 / 有伴侣**：一个人 = 作用域内没有任何 partner 关联；有伴侣记录数 = `total - solo`，用于平均伴侣高潮的分母。
@@ -58,7 +58,7 @@ data class WhoSelection(
   - **字典排行**：直接使用关联 `label`；按 `dictionaryNameKey` 归一化合并，同一条记录同名只计一次，空白 label 不计排行；类型分母 = `total`，地点 / 姿势 / 情趣用品分母 = 有该 kind 关联的记录数。
   - **防护**：分母 = 有伴侣关联且填写了「有 / 没有」的记录（`UNKNOWN` 不进分母），分子 = 「有」。
   - **主动方**：只统计填写了主动方的记录，分母 = 这些记录数；标签与顺序沿用 `INITIATOR_LABELS`（`InitiatorLabelsTest` 继续兜底）。
-  - **星期 / 月度**：按传入 `zone` 的本地日期计算；星期顺序周一..周日；月度按 `yyyy-MM` 升序，有记录的月份都会出现（时长 / 高潮为 0 也给出点）。
+  - **星期 / 月度**：按传入 `LocalTime` 的本地日期计算（候选 03 前为 `zone: ZoneId`）；星期顺序周一..周日；月度按 `yyyy-MM` 升序，有记录的月份都会出现（时长 / 高潮为 0 也给出点）。
 - 统计页「和谁」从单选下拉改为多选 bottom sheet：无选择显示「全部」，有选择显示「已选 X/5」；已删 / 已归档伴侣与日历 / 历史使用同一选项来源和标签（配对 `filterLabel()`）。
 
 ## 后果

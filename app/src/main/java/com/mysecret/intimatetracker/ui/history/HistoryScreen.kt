@@ -63,6 +63,7 @@ import com.mysecret.intimatetracker.data.db.PhotoEntity
 import java.io.File
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.db.RecordListRow
+import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.ui.component.AppBottomSheet
 import com.mysecret.intimatetracker.ui.component.RecordRowItem
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
@@ -90,6 +91,8 @@ fun HistoryScreen(
     val pagerState = rememberPagerState(pageCount = { 2 })
     val scope = rememberCoroutineScope()
     val motion = MaterialTheme.motionScheme
+    // 本地时间 module：相册分组与 DatePicker 桥接都走同一个时区口径。
+    val time = remember { LocalTime.system() }
 
     ScreenScaffold(
         title = stringResource(R.string.history_title),
@@ -165,6 +168,7 @@ fun HistoryScreen(
                         emptyText = stringResource(
                             if (viewModel.filter.isActive) R.string.album_empty_filtered else R.string.album_empty,
                         ),
+                        time = time,
                         onClick = { index ->
                             viewerPhotos = photos
                             viewerIndex = index
@@ -197,7 +201,7 @@ fun HistoryScreen(
     }
 
     if (showFilter) {
-        HistoryFilterSheet(viewModel = viewModel, onDismiss = { showFilter = false })
+        HistoryFilterSheet(viewModel = viewModel, time = time, onDismiss = { showFilter = false })
     }
 }
 
@@ -293,6 +297,7 @@ private fun HistoryCard(row: RecordListRow, onClick: () -> Unit, modifier: Modif
 private fun AlbumGrid(
     photos: List<com.mysecret.intimatetracker.data.db.PhotoWithRecord>,
     emptyText: String,
+    time: LocalTime,
     onClick: (Int) -> Unit,
 ) {
     if (photos.isEmpty()) {
@@ -303,10 +308,8 @@ private fun AlbumGrid(
         return
     }
     val context = LocalContext.current
-    val zone = java.time.ZoneId.systemDefault()
     val groups = photos.withIndex().groupBy { item ->
-        java.time.Instant.ofEpochMilli(item.value.recordTimestamp).atZone(zone).toLocalDate()
-            .let { java.time.YearMonth.of(it.year, it.monthValue) }
+        time.localMonth(item.value.recordTimestamp)
     }.toList()
 
     LazyVerticalGrid(
@@ -340,6 +343,7 @@ private fun AlbumGrid(
 @Composable
 private fun HistoryFilterSheet(
     viewModel: HistoryViewModel,
+    time: LocalTime,
     onDismiss: () -> Unit,
 ) {
     val filter = viewModel.filter
@@ -399,14 +403,14 @@ private fun HistoryFilterSheet(
     if (pickingStart || pickingEnd) {
         val initial = if (pickingStart) filter.start else filter.end
         val state = androidx.compose.material3.rememberDatePickerState(
-            initialSelectedDateMillis = initial?.atStartOfDay(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli(),
+            initialSelectedDateMillis = initial?.let { time.dateToPickerMillis(it) },
         )
         androidx.compose.material3.DatePickerDialog(
             onDismissRequest = { pickingStart = false; pickingEnd = false },
             confirmButton = {
                 TextButton(onClick = {
                     val picked = state.selectedDateMillis?.let {
-                        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                        time.pickerMillisToDate(it)
                     }
                     if (pickingStart) viewModel.setStart(picked) else viewModel.setEnd(picked)
                     pickingStart = false

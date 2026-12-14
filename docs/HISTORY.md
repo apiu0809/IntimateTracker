@@ -32,6 +32,7 @@
 - **历史真相改为「label 即真相」**：关联行的 `label` 成为历史展示名的唯一真相；写入 / 改名时由 `HistoryTruth` module 同步，读取直接使用，不再回查父行当前名；列表 / 日历 / 详情 / 统计 / 编辑表单 / 筛选共用一套标记与归一化规则。见 [ADR-0002](adr/0002-history-truth-label-authority.md)。
 - **DB v8 全新安装基线**：删除 v1→v7 迁移链、`MigrationTest` 与旧 schema；旧库不迁移、旧备份不恢复，旧安装需清除应用数据或重装；恢复只接受当前 DB 基线。见 [ADR-0001](adr/0001-fresh-install-baseline.md)。
 - **统一「和谁」选择与统计报告**：日历 / 历史 / 统计共用 `WhoSelection`（一个人 + 可筛选伴侣；5 色槽位、最多 5 项；无选择 = 全部；多选 OR），共享 `WhoFilterSection`；统计从 15 条重复 scope 的聚合 SQL 改为 3 条范围加载 + 纯 `StatsReport`；删除 `record.is_solo`（v8 未发版，直接改基线并重生成 `8.json`），一个人统一由伴侣关联推导；已删 / 已归档伴侣计入统计伴侣人数与排行（彻底删除不计入）。见 [ADR-0003](adr/0003-unified-who-selection.md)。
+- **本地时间 module 与时钟 seam**：`RecordClock` 深化为 `LocalTime` module，统一 epoch ↔ 本地日期、日/月/自订范围（日终按次日 00:00 - 1ms，跨 DST 正确）、6 种统计期间与上一区间（自订上一区间取紧邻其前、相同本地日数）、DatePicker UTC 桥接；系统时钟经 `Clock` seam 注入，测试用固定时钟；`StatisticsViewModel` 不再私藏时间窗，各展示面只做 adapter，格式化留在 UI。见 [ADR-0004](adr/0004-local-time-module.md)。
 - 影响：`HistoryTruth` module 落地；两张关联表 `label` 收紧 `NOT NULL`；统计不再读取字典表 / 历史名称查询；旧兼容代码与测试移除。
 
 ## 三条不可逆的主线
