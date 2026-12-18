@@ -1,12 +1,12 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照：2026-12-18 · **v2.1.0**（versionCode 73，DB v8；已构建、模拟器验证，待 push / tag / GitHub Release）；上一发布 **v2.0.0**（versionCode 72，DB v8，2026-12-15）。
+> 快照：2026-12-18 · **v2.1.0**（versionCode 73，DB v8；已发布）；上一发布 **v2.0.0**（versionCode 72，DB v8，2026-12-15）。
 > 用途：接手/继续开发时的最短上下文。先读 [`README.md`](README.md)、[`GLOSSARY.md`](GLOSSARY.md) 与 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
 ## 1. 当前状态
 
 - **上一发布：v2.0.0（DB v8，versionCode 72）**：架构改造汇总版——历史真相 / 统一和谁选择与统计报告 / 本地时间与时钟 seam / 记录编辑器 / 备份媒体清单与备份媒体时间；旧库与旧备份不兼容（清数据或重装）。变更明细见 [`CHANGELOG.md`](CHANGELOG.md) 2.0.0 节；发布产物与验证见 §6。
-- **当前版本：v2.1.0（versionCode 73，DB v8，2026-12-18；已构建、模拟器验证，待 push / tag / GitHub Release）——相册查看器与四档双指网格**：
+- **当前版本：v2.1.0（versionCode 73，DB v8，2026-12-18；已发布）——相册查看器与四档双指网格**：
   - **查看器**：`ui/component/PhotoViewer.kt` 从 `Dialog` 改为 AppNav 持有的同窗口全屏浮层（`PhotoViewerRequest` / `PhotoViewerOverlay`）。常规态 = 主题背景（状态栏同底色、60dp 工具栏对齐 `ScreenScaffold`、全宽无圆角照片在工具栏与日期之间、底部日期避开手势条）；单击约 300ms 确认后进纯黑沉浸态（App UI + 状态栏 + 手势条全隐藏，再单击恢复；首次进入会弹一次 Android 标准全屏提示）；系统返回任何状态都直接关闭并回原页面原位置。
   - **手势**：双击 1×↔2×（点击处锚点；**任意放大态双击一律回 1×**）；双指 1–6×（焦点锚点）；放大后单指平移按图片实际显示区域限位；拖到边缘继续拖 72dp 翻到相邻图（新图复位 1×）；1× 横滑翻页带轻量视差 / 淡入；切页复位缩放、显隐状态保持；放大时单击照常显隐 UI、不改缩放。数学全在 `domain/PhotoZoom.kt`。
   - **日期 / 加载 / hero**：底部日期统一取**记录日期**（相册与记录详情两入口一致，`ViewerPhoto.timestamp` = record timestamp）；查看器自解码（最长边 ≤3072）+ 占位 + 淡入 + 失败「照片无法加载 / 重试」+ 当前页 ±1 预取；hero 两处入口都做（缩略图矩形 ↔ 常规态照片矩形，crop→fit 矩阵插值、圆角过渡；相册关闭时若当前缩略图不在视口，先滚到当前张再飞回）。
@@ -136,7 +136,7 @@ $env:ANDROID_SERIAL = "emulator-5554"
 | 模拟器 | 需 `-PwithX86`；release/debug 签名冲突见上。运行仪器测试前确认 `ANDROID_SERIAL=emulator-5554`。 |
 | 真机 | release 签名包存在时 debug 测试包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`；不要为跑测试卸载真机应用。 |
 | 生物识别 | 成功路径无 instrumentation 覆盖；v2.0.0 已在真机 24129PN74C 指纹手测通过，后续版本仍需真机手测。 |
-| 发版 | v2.1.0 的 `versionCode 73` / `versionName 2.1.0`、`CHANGELOG.md` 2.1.0 节、release APK、模拟器验收已完成；待用户指示后 `tag` / `push` / GitHub Release（完成后再把本行与 §6 改为已发布）。 |
+| 发版 | v2.1.0 已发布（tag `v2.1.0`、Release 与 APK 资产已上传）；下次发版重复「改版本号 → CHANGELOG → 验证 → commit/tag/push → publish」流程。 |
 | 相册查看器 / 网格 | 查看器是 AppNav 同窗口浮层（不是 Dialog）：系统栏 / hero / 返回依赖它；缩放数学走 `PhotoZoom`、四档与标题走 `AlbumTimeline`，不要在页面里重写；档位存 `HistoryViewModel`（本次运行内保持，重启回默认 4 列）；首次进入沉浸会弹一次 Android 标准全屏提示「知道了」（系统行为）。 |
 
 ## 6. 待办 / 后续
@@ -156,7 +156,7 @@ $env:ANDROID_SERIAL = "emulator-5554"
 - [x] 生物识别成功路径真机验证（v2.0.0，24129PN74C，指纹触摸后成功解锁进入主界面）。
 - [x] 相册优化（2026-12-18，v2.1.0）：同窗口全屏查看器（主题常规态 / 纯黑真沉浸 / 双击 2× / 双指 1–6× / 放大平移 + 边缘续拉 / 加载占位与重试 / hero 两入口）+ 四档双指网格（日 4 默认 / 日 5 / 月 8 / 年 16，分组标题吸顶、锚点、本次运行内档位保持、按压 / 占位淡入 / animateItem）；模型单测 +76；模拟器录屏验收（见 §1）；`CHANGELOG.md` 2.1.0、README / ARCHITECTURE / TASK_STATE 已同步。
 - [x] 发布产物：`releases/IntimateTracker-v2.1.0-arm64-v8a.apk`（3,804,893 B；SHA-256 `95fdc38f677afe1494f15f817fd7bfa2e9c0e7f3d7d925f93332e048be9a0fb0`；签名证书 SHA-256 `385b127e...`，与 v1.x / v2.0.0 同证书）；x86_64 release 已装模拟器冒烟（冷启动 / 历史→相册空态 / 版本 2.1.0 / 更新日志 2.1.0）。
-- [ ] 发布 v2.1.0：`git commit` / `git tag -a v2.1.0` / `git push` / `tools\publish_release.ps1 -Version v2.1.0`（**等用户明确指示**；本地 release APK 与验证已完成）。
+- [x] 发布 v2.1.0：commit `6aafdeb`、tag `v2.1.0`（`94821ea`）、`git push` 与 GitHub Release 已完成：https://github.com/apiu0809/IntimateTracker/releases/tag/v2.1.0（资产 `IntimateTracker-v2.1.0-arm64-v8a.apk`，3,804,893 B，SHA-256 `95fdc38f...`；GitHub digest 与本地一致）。
 
 ## 7. 文档维护
 
