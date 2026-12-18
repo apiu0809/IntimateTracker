@@ -54,10 +54,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -368,29 +374,45 @@ fun PartnerEditScreen(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                Box {
-                    val avatarModifier = if (
-                        partnerId != null &&
-                        sharedTransitionScope != null &&
-                        animatedVisibilityScope != null
-                    ) {
-                        with(sharedTransitionScope) {
-                            partnerAvatarModifier(partnerId, animatedVisibilityScope)
-                        }
-                    } else {
-                        Modifier
+                val avatarGroupModifier = if (
+                    partnerId != null &&
+                    sharedTransitionScope != null &&
+                    animatedVisibilityScope != null
+                ) {
+                    with(sharedTransitionScope) {
+                        partnerAvatarModifier(partnerId, animatedVisibilityScope)
                     }
+                } else {
+                    Modifier
+                }
+                // 头像与更换头像按钮必须同属一个 shared element：共享元素在 overlay 中绘制，
+                // 若按钮仍是普通兄弟节点，头像飞入时会盖住它，overlay 释放时按钮再一帧跳到上层。
+                // onSizeChanged 写状态、graphicsLayer 在绘制阶段读取，飞行中徽章随头像等比缩放且不多占一帧。
+                var avatarWidthPx by remember { mutableIntStateOf(0) }
+                val finalAvatarWidthPx = with(LocalDensity.current) { 96.dp.toPx() }
+                Box(
+                    modifier = avatarGroupModifier.onSizeChanged { avatarWidthPx = it.width },
+                ) {
                     PartnerAvatar(
                         avatarPath = viewModel.avatarPath,
                         name = viewModel.name.ifBlank { "?" },
                         size = 96.dp,
-                        modifier = avatarModifier,
                     )
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .offset(x = 2.dp, y = 2.dp)
                             .size(30.dp)
+                            .graphicsLayer {
+                                val scale = if (avatarWidthPx > 0) {
+                                    (avatarWidthPx / finalAvatarWidthPx).coerceIn(0f, 1f)
+                                } else {
+                                    1f
+                                }
+                                scaleX = scale
+                                scaleY = scale
+                                transformOrigin = TransformOrigin(1f, 1f)
+                            }
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary)
                             .clickable {
