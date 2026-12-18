@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
@@ -36,18 +37,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -61,7 +68,9 @@ import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.model.Initiator
 import com.mysecret.intimatetracker.domain.model.Protection
 import com.mysecret.intimatetracker.ui.component.EmptyState
+import com.mysecret.intimatetracker.ui.component.PhotoViewerRequest
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
+import com.mysecret.intimatetracker.ui.component.ViewerPhoto
 import com.mysecret.intimatetracker.ui.component.formatRecordClock
 import com.mysecret.intimatetracker.ui.component.pressScale
 import com.mysecret.intimatetracker.ui.component.rememberAnimationsEnabled
@@ -77,6 +86,7 @@ private val titleFormatter = DateTimeFormatter.ofPattern("M月d日 EEEE", Locale
 fun RecordDetailScreen(
     onBack: () -> Unit,
     onEdit: (String) -> Unit,
+    onOpenViewer: (PhotoViewerRequest) -> Unit,
     viewModel: RecordDetailViewModel = hiltViewModel(),
 ) {
     val detail = viewModel.detail
@@ -88,9 +98,22 @@ fun RecordDetailScreen(
 
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmDeletePhoto by remember { mutableStateOf<com.mysecret.intimatetracker.data.db.PhotoEntity?>(null) }
-    var viewerIndex by remember { mutableStateOf<Int?>(null) }
+    val photoBounds = remember { mutableStateMapOf<String, Rect>() }
+    val photoRowState = rememberLazyListState()
+    var viewerFocusPhotoId by remember { mutableStateOf<String?>(null) }
+    val density = LocalDensity.current
+    val photoCornerPx = with(density) { 26.dp.toPx() }
     // 本地时间 module：标题日期与副标题时刻都按同一个注入时区 / 时钟换算。
     val time = remember { LocalTime.system() }
+
+    // 查看器翻页落定后，把当前照片的缩略图滚到可见（最多 3 张，通常不需要滚）。
+    LaunchedEffect(viewerFocusPhotoId) {
+        val id = viewerFocusPhotoId ?: return@LaunchedEffect
+        val index = detail?.photos?.indexOfFirst { it.id == id } ?: return@LaunchedEffect
+        if (index < 0) return@LaunchedEffect
+        val visible = photoRowState.layoutInfo.visibleItemsInfo.any { it.key == id }
+        if (!visible) photoRowState.scrollToItem(index)
+    }
 
     ScreenScaffold(
         title = detail?.record?.let {
@@ -136,8 +159,39 @@ fun RecordDetailScreen(
                                 PhotoCard(
                                     field = field,
                                     photos = current.photos,
+                                    rowState = photoRowState,
+                                    boundsById = photoBounds,
                                     onDelete = { photo -> confirmDeletePhoto = photo },
-                                    onClick = { index -> viewerIndex = index },
+                                    onClick = { index ->
+                                        val record = current.record
+                                        val snapshot = current.photos.map {
+                                            ViewerPhoto(
+                                                id = it.id,
+                                                relPath = it.relPath,
+                                                recordId = it.recordId,
+                                                // 底部日期统一用记录日期（与相册入口、分组口径一致）。
+                                                timestamp = record.timestamp,
+                                                width = it.width,
+                                                height = it.height,
+                                            )
+                                        }
+                                        if (index in snapshot.indices) {
+                                            viewerFocusPhotoId = snapshot[index].id
+                                            onOpenViewer(
+                                                PhotoViewerRequest(
+                                                    photos = snapshot,
+                                                    startIndex = index,
+                                                    showRecordButton = false,
+                                                    sourceCornerPx = photoCornerPx,
+                                                    sourceBounds = { id -> photoBounds[id] },
+                                                    onPageSettled = { settled ->
+                                                        snapshot.getOrNull(settled)?.let { viewerFocusPhotoId = it.id }
+                                                    },
+                                                    onDismissed = { viewerFocusPhotoId = null },
+                                                ),
+                                            )
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -244,26 +298,6 @@ fun RecordDetailScreen(
                 }
             },
         )
-    }
-
-    viewerIndex?.let { index ->
-        val photos = detail?.photos.orEmpty()
-        if (photos.isNotEmpty()) {
-            com.mysecret.intimatetracker.ui.component.PhotoViewer(
-                photos = photos.map {
-                    com.mysecret.intimatetracker.ui.component.ViewerPhoto(
-                        id = it.id,
-                        relPath = it.relPath,
-                        recordId = it.recordId,
-                        timestamp = it.createdAt,
-                    )
-                },
-                startIndex = index,
-                showRecordButton = false,
-                onOpenRecord = {},
-                onDismiss = { viewerIndex = null },
-            )
-        }
     }
 
     if (confirmDelete) {
@@ -387,15 +421,29 @@ private fun StarsCard(field: FormField, stars: Int) {
 private fun PhotoCard(
     field: FormField,
     photos: List<com.mysecret.intimatetracker.data.db.PhotoEntity>,
+    rowState: androidx.compose.foundation.lazy.LazyListState,
+    boundsById: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Rect>,
     onDelete: (com.mysecret.intimatetracker.data.db.PhotoEntity) -> Unit,
     onClick: (Int) -> Unit,
 ) {
     val context = LocalContext.current
     DetailCard(field) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(
+            state = rowState,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             itemsIndexed(photos, key = { _, photo -> photo.id }) { index, photo ->
                 val interactionSource = remember { MutableInteractionSource() }
-                Box(Modifier.size(96.dp)) {
+                DisposableEffect(photo.id) {
+                    onDispose { boundsById.remove(photo.id) }
+                }
+                Box(
+                    Modifier
+                        .size(96.dp)
+                        .onGloballyPositioned { coordinates ->
+                            boundsById[photo.id] = coordinates.boundsInWindow()
+                        },
+                ) {
                     AsyncImage(
                         model = File(context.filesDir, photo.relPath),
                         contentDescription = null,

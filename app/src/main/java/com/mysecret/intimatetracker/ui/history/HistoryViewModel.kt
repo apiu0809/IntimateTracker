@@ -10,6 +10,7 @@ import com.mysecret.intimatetracker.data.db.RecordListRow
 import com.mysecret.intimatetracker.data.repo.PartnerRepository
 import com.mysecret.intimatetracker.data.repo.PhotoRepository
 import com.mysecret.intimatetracker.data.repo.RecordRepository
+import com.mysecret.intimatetracker.domain.AlbumZoomLevel
 import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.domain.WhoSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -72,6 +73,19 @@ class HistoryViewModel @Inject constructor(
 
     var filter by mutableStateOf(HistoryFilter())
         private set
+
+    /**
+     * 相册四档缩放：默认日视图 4 列。
+     *
+     * 放在 ViewModel 里 = 「本次运行内保持」：切到别的 tab / 进详情再回来还是这一档；
+     * App 被杀或重启后 ViewModel 重建，回到默认档。
+     */
+    var albumZoomLevel by mutableStateOf(AlbumZoomLevel.DEFAULT)
+        private set
+
+    fun updateAlbumZoomLevel(level: AlbumZoomLevel) {
+        albumZoomLevel = level
+    }
 
     private val filterFlow = MutableStateFlow(HistoryFilter())
 

@@ -20,11 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
@@ -44,29 +39,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
-import com.mysecret.intimatetracker.data.db.PhotoEntity
-import java.io.File
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.data.db.RecordListRow
 import com.mysecret.intimatetracker.domain.LocalTime
 import com.mysecret.intimatetracker.ui.component.AppBottomSheet
+import com.mysecret.intimatetracker.ui.component.PhotoViewerRequest
 import com.mysecret.intimatetracker.ui.component.RecordRowItem
 import com.mysecret.intimatetracker.ui.component.ScreenScaffold
+import com.mysecret.intimatetracker.ui.component.ViewerPhoto
 import com.mysecret.intimatetracker.ui.component.WhoFilterSection
 import com.mysecret.intimatetracker.ui.component.rememberAnimationsEnabled
 import java.time.format.DateTimeFormatter
@@ -79,20 +73,34 @@ private val dayPattern = DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.SIM
 @Composable
 fun HistoryScreen(
     onOpenRecord: (String) -> Unit,
+    onOpenViewer: (PhotoViewerRequest) -> Unit,
     viewModel: HistoryViewModel = hiltViewModel(),
 ) {
     var showFilter by remember { mutableStateOf(false) }
-    var viewerPhotos by remember { mutableStateOf<List<com.mysecret.intimatetracker.data.db.PhotoWithRecord>>(emptyList()) }
-    var viewerIndex by remember { mutableIntStateOf(0) }
-    var viewerOpen by remember { mutableStateOf(false) }
     val months by viewModel.months.collectAsStateWithLifecycle()
     val photos by viewModel.photos.collectAsStateWithLifecycle()
+    // 查看器当前页对应的缩略图：翻页落定后由 AlbumGrid 滚到可见，关闭时 hero 才能飞回当前这张。
+    var viewerFocusPhotoId by remember { mutableStateOf<String?>(null) }
+    val photoBounds = remember { mutableStateMapOf<String, Rect>() }
+    var pinchingAlbum by remember { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(pageCount = { 2 })
     val scope = rememberCoroutineScope()
     val motion = MaterialTheme.motionScheme
     // 本地时间 module：相册分组与 DatePicker 桥接都走同一个时区口径。
     val time = remember { LocalTime.system() }
+    val viewerPhotos = remember(photos) {
+        photos.map {
+            ViewerPhoto(
+                id = it.photo.id,
+                relPath = it.photo.relPath,
+                recordId = it.photo.recordId,
+                timestamp = it.recordTimestamp,
+                width = it.photo.width,
+                height = it.photo.height,
+            )
+        }
+    }
 
     ScreenScaffold(
         title = stringResource(R.string.history_title),
@@ -143,6 +151,7 @@ fun HistoryScreen(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
+                userScrollEnabled = !pinchingAlbum,
             ) { page ->
                 if (page == 0) {
                     AnimatedContent(
@@ -163,41 +172,48 @@ fun HistoryScreen(
                         }
                     }
                 } else {
-                    AlbumGrid(
-                        photos = photos,
-                        emptyText = stringResource(
-                            if (viewModel.filter.isActive) R.string.album_empty_filtered else R.string.album_empty,
-                        ),
-                        time = time,
-                        onClick = { index ->
-                            viewerPhotos = photos
-                            viewerIndex = index
-                            viewerOpen = true
-                        },
+                    val emptyText = stringResource(
+                        if (viewModel.filter.isActive) R.string.album_empty_filtered else R.string.album_empty,
                     )
+                    if (photos.isEmpty()) {
+                        ExpressiveEmptyState(
+                            text = emptyText,
+                            icon = Icons.Outlined.Image,
+                        )
+                    } else {
+                        AlbumGrid(
+                            photos = photos,
+                            time = time,
+                            level = viewModel.albumZoomLevel,
+                            onLevelChange = viewModel::updateAlbumZoomLevel,
+                            scrollTargetPhotoId = viewerFocusPhotoId,
+                            boundsById = photoBounds,
+                            onOpenPhoto = { index ->
+                                val snapshot = viewerPhotos
+                                if (index in snapshot.indices) {
+                                    viewerFocusPhotoId = snapshot[index].id
+                                    onOpenViewer(
+                                        PhotoViewerRequest(
+                                            photos = snapshot,
+                                            startIndex = index,
+                                            showRecordButton = true,
+                                            sourceCornerPx = 0f,
+                                            sourceBounds = { id -> photoBounds[id] },
+                                            onPageSettled = { settled ->
+                                                snapshot.getOrNull(settled)?.let { viewerFocusPhotoId = it.id }
+                                            },
+                                            onOpenRecord = onOpenRecord,
+                                            onDismissed = { viewerFocusPhotoId = null },
+                                        ),
+                                    )
+                                }
+                            },
+                            onPinchActiveChange = { pinchingAlbum = it },
+                        )
+                    }
                 }
             }
         }
-    }
-
-    if (viewerOpen && viewerPhotos.isNotEmpty()) {
-        com.mysecret.intimatetracker.ui.component.PhotoViewer(
-            photos = viewerPhotos.map {
-                com.mysecret.intimatetracker.ui.component.ViewerPhoto(
-                    id = it.photo.id,
-                    relPath = it.photo.relPath,
-                    recordId = it.photo.recordId,
-                    timestamp = it.recordTimestamp,
-                )
-            },
-            startIndex = viewerIndex,
-            showRecordButton = true,
-            onOpenRecord = { recordId ->
-                viewerOpen = false
-                onOpenRecord(recordId)
-            },
-            onDismiss = { viewerOpen = false },
-        )
     }
 
     if (showFilter) {
@@ -293,53 +309,6 @@ private fun HistoryCard(row: RecordListRow, onClick: () -> Unit, modifier: Modif
     RecordRowItem(row = row, onClick = onClick, modifier = modifier)
 }
 
-@Composable
-private fun AlbumGrid(
-    photos: List<com.mysecret.intimatetracker.data.db.PhotoWithRecord>,
-    emptyText: String,
-    time: LocalTime,
-    onClick: (Int) -> Unit,
-) {
-    if (photos.isEmpty()) {
-        ExpressiveEmptyState(
-            text = emptyText,
-            icon = Icons.Outlined.Image,
-        )
-        return
-    }
-    val context = LocalContext.current
-    val groups = photos.withIndex().groupBy { item ->
-        time.localMonth(item.value.recordTimestamp)
-    }.toList()
-
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
-        contentPadding = PaddingValues(bottom = 112.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        groups.forEach { (month, items) ->
-            item(
-                key = "header-$month",
-                span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) },
-            ) {
-                Text(
-                    text = "${month.year}年${month.monthValue}月",
-                    style = MaterialTheme.typography.titleMediumEmphasized,
-                    modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 8.dp),
-                )
-            }
-            items(items, key = { it.value.photo.id }) { item ->
-                AsyncImage(
-                    model = File(context.filesDir, item.value.photo.relPath),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.aspectRatio(1f).clickable { onClick(item.index) },
-                )
-            }
-        }
-    }
-}
 @Composable
 private fun HistoryFilterSheet(
     viewModel: HistoryViewModel,

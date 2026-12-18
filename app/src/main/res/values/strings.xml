@@ -63,6 +63,8 @@
     <string name="history_empty">还没有记录</string>
     <string name="album_empty">还没有照片</string>
     <string name="album_empty_filtered">没有符合筛选的照片</string>
+    <string name="photo_load_failed">照片无法加载</string>
+    <string name="action_retry">重试</string>
 
     <!-- 统计 -->
     <string name="stats_title">统计</string>

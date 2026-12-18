@@ -37,6 +37,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,6 +57,8 @@ import androidx.navigation.compose.rememberNavController
 import com.mysecret.intimatetracker.R
 import com.mysecret.intimatetracker.domain.model.DictionaryKind
 import com.mysecret.intimatetracker.ui.calendar.CalendarScreen
+import com.mysecret.intimatetracker.ui.component.PhotoViewerOverlay
+import com.mysecret.intimatetracker.ui.component.PhotoViewerRequest
 import com.mysecret.intimatetracker.ui.dictionary.DictionaryScreen
 import com.mysecret.intimatetracker.ui.history.HistoryScreen
 import com.mysecret.intimatetracker.ui.more.AboutScreen
@@ -137,6 +143,11 @@ fun AppNav() {
     // M3 Expressive 的动效语言：位移/尺寸走 spatial，透明度与颜色走 effects。
     val motion = MaterialTheme.motionScheme
 
+    // 全屏照片查看器：与页面同窗口的覆盖层（不再是 Dialog），由 AppNav 统一持有，
+    // 历史相册与记录详情两处入口共用；这样系统栏、hero、返回手势都在同一层里处理。
+    var viewerRequest by remember { mutableStateOf<PhotoViewerRequest?>(null) }
+
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
@@ -213,7 +224,10 @@ fun AppNav() {
                 )
             }
             composable(Routes.HISTORY) {
-                HistoryScreen(onOpenRecord = { id -> navController.navigate("record/$id") })
+                HistoryScreen(
+                    onOpenRecord = { id -> navController.navigate("record/$id") },
+                    onOpenViewer = { req -> viewerRequest = req },
+                )
             }
             composable(Routes.STATS) { StatisticsScreen() }
             composable(Routes.PARTNERS) {
@@ -290,6 +304,7 @@ fun AppNav() {
                 RecordDetailScreen(
                     onBack = { navController.popBackStack() },
                     onEdit = { recordId -> navController.navigate("record/$recordId/edit") },
+                    onOpenViewer = { req -> viewerRequest = req },
                 )
             }
             composable(Routes.RECORD_EDIT,
@@ -321,6 +336,15 @@ fun AppNav() {
                 )
             }
         }
+    }
+    viewerRequest?.let { request ->
+        key(request) {
+            PhotoViewerOverlay(
+                request = request,
+                onDismiss = { viewerRequest = null },
+            )
+        }
+    }
     }
 }
 

@@ -64,6 +64,9 @@ val PlusJakarta = FontFamily(
 /** 当前主题强调色，供 Canvas 等非 Material 场景读取。 */
 val LocalAccentColor = staticCompositionLocalOf { Accent }
 
+/** 当前是否深色主题；全屏查看器切换系统栏显隐时要据此恢复图标明暗。 */
+val LocalAppDarkTheme = staticCompositionLocalOf { true }
+
 /**
  * 基线字体：尺寸沿用本项目调过的值（节奏卡等版面是按这些尺寸量出来的），
  * 强调体在下面单独派生 —— M3 Expressive 的强调靠「更重一档 + 更紧的字距」。
@@ -193,7 +196,10 @@ fun IntimateTrackerTheme(
         }
     }
 
-    CompositionLocalProvider(LocalAccentColor provides scheme.primary) {
+    CompositionLocalProvider(
+        LocalAccentColor provides scheme.primary,
+        LocalAppDarkTheme provides darkTheme,
+    ) {
         MaterialExpressiveTheme(
             colorScheme = scheme,
             motionScheme = MotionScheme.expressive(),
