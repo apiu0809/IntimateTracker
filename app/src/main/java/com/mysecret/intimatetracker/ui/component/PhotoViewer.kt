@@ -69,6 +69,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -146,8 +147,12 @@ private val viewerDate = DateTimeFormatter.ofPattern("yyyy年M月d日", Locale.S
 
 private val TOP_BAR_HEIGHT = 60.dp
 
-/** 底部日期区（日期文本 + 24dp 余量）；与状态栏 / 手势条 inset 相加得到常规态照片视口的底边。 */
+/** 底部日期区高度（日期文本 + 24dp 余量）；用于底部渐变蒙层与双击命中区，不再裁剪照片视口。 */
 private val DATE_AREA_HEIGHT = 72.dp
+
+/** 顶部 / 底部悬浮 UI 的渐变蒙层向照片里多淡出的距离。 */
+private val TOP_SCRIM_EXTRA = 44.dp
+private val BOTTOM_SCRIM_EXTRA = 40.dp
 
 /** 放大后拖到图片边缘，继续同向拖过这个距离就翻到相邻一张。 */
 private const val EDGE_FLIP_DP = 72f
@@ -361,25 +366,13 @@ fun PhotoViewerOverlay(
     var immersive by remember { mutableStateOf(false) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
 
+    val themeBackground = MaterialTheme.colorScheme.background
     val topBarPx = with(density) { TOP_BAR_HEIGHT.toPx() }
     val dateAreaPx = with(density) { DATE_AREA_HEIGHT.toPx() }
-    val topInsetTarget = if (immersive) 0f else safeStatusTopPx + topBarPx
-    val bottomInsetTarget = if (immersive) 0f else safeNavBottomPx + dateAreaPx
-    val topInsetPx by animateFloatAsState(
-        targetValue = topInsetTarget,
-        animationSpec = tween(280, easing = FastOutSlowInEasing),
-        label = "viewerTopInset",
-    )
-    val bottomInsetPx by animateFloatAsState(
-        targetValue = bottomInsetTarget,
-        animationSpec = tween(280, easing = FastOutSlowInEasing),
-        label = "viewerBottomInset",
-    )
-    // 浮点 / 弹簧插值可能带来极小负值；padding 不允许负数。
-    val topInsetPad = topInsetPx.coerceAtLeast(0f)
-    val bottomInsetPad = bottomInsetPx.coerceAtLeast(0f)
+    // 照片视口永远是整屏：常规态 / 沉浸态只切换上层 UI 与背景色，照片不 re-fit、不位移。
+    // 这样单击切换不会出现缩放 / 抖动，也保证两种状态「一样贴边」（与参考的相册查看器一致）。
     val background by animateColorAsState(
-        targetValue = if (immersive) Color.Black else MaterialTheme.colorScheme.background,
+        targetValue = if (immersive) Color.Black else themeBackground,
         animationSpec = tween(240),
         label = "viewerBackground",
     )
@@ -416,7 +409,7 @@ fun PhotoViewerOverlay(
 
     fun imageSizeFor(photo: ViewerPhoto): IntSize = viewerImageSize(imageStates[photo.id], photo)
 
-    fun screenRectFor(photo: ViewerPhoto, viewport: IntSize, topInset: Float): Rect? {
+    fun screenRectFor(photo: ViewerPhoto, viewport: IntSize): Rect? {
         if (viewport.width <= 0 || viewport.height <= 0) return null
         val intrinsic = imageSizeFor(photo)
         val imgW = if (intrinsic.width > 0 && intrinsic.height > 0) intrinsic.width else viewport.width
@@ -426,7 +419,7 @@ fun PhotoViewerOverlay(
             ZoomSize(imgW.toFloat(), imgH.toFloat()),
         )
         if (r.width <= 0f || r.height <= 0f) return null
-        return Rect(r.left, topInset + r.top, r.right, topInset + r.bottom)
+        return Rect(r.left, r.top, r.right, r.bottom)
     }
 
     // ---- 进入 / 离开动画状态 ----
@@ -446,7 +439,7 @@ fun PhotoViewerOverlay(
     val enterTargetRect = if (
         viewportSize.width > 0 && viewportSize.height > 0 && startState is ViewerImageState.Ready
     ) {
-        screenRectFor(startPhoto, viewportSize, topInsetPad)
+        screenRectFor(startPhoto, viewportSize)
     } else {
         null
     }
@@ -507,7 +500,7 @@ fun PhotoViewerOverlay(
             closingPhotoState.value = photo
             val state = imageStates[photo.id]
             val source = request.sourceBounds(photo.id)?.takeIf { it.width > 1f && it.height > 1f }
-            val from = screenRectFor(photo, viewportSize, topInsetPad)
+            val from = screenRectFor(photo, viewportSize)
             if (animations && source != null && from != null && state is ViewerImageState.Ready) {
                 closeFromState.value = from
                 closeToState.value = source
@@ -598,10 +591,13 @@ fun PhotoViewerOverlay(
                             val intrinsic = imageSizeFor(photo).let {
                                 if (it.width > 0 && it.height > 0) it else vp
                             }
-                            val tapY = position.y - topInsetPad
-                            if (tapY >= 0f && tapY <= vp.height) {
+                            // 常规态双击只认照片可见区（工具栏下方到日期区上方）；沉浸态整屏都是照片。
+                            // 工具条 / 日期区空白处的单击仍可显隐 UI。
+                            val topLimit = if (immersive) 0f else safeStatusTopPx + topBarPx
+                            val bottomLimit = if (immersive) vp.height.toFloat() else vp.height - safeNavBottomPx - dateAreaPx
+                            if (position.y in topLimit..bottomLimit) {
                                 zoom.doubleTap(
-                                    tap = ZoomPoint(position.x, tapY),
+                                    tap = ZoomPoint(position.x, position.y),
                                     viewport = ZoomSize(vp.width.toFloat(), vp.height.toFloat()),
                                     image = ZoomSize(intrinsic.width.toFloat(), intrinsic.height.toFloat()),
                                     scope = scope,
@@ -620,46 +616,86 @@ fun PhotoViewerOverlay(
                 .background(background),
         )
 
-        // 照片视口：常规态在工具栏与日期之间；沉浸态铺满整屏（随系统栏 inset 平滑变化）。
-        Box(
+        // 照片视口：两种状态都铺满整屏，Fit 始终相对整屏计算。
+        // 常规态的工具栏 / 日期只是悬浮在照片上层的 UI，不改变照片的位置或大小 → 单击切换无抖动。
+        HorizontalPager(
+            state = pagerState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(
-                    top = with(density) { topInsetPad.toDp() },
-                    bottom = with(density) { bottomInsetPad.toDp() },
-                ),
-        ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onSizeChanged { viewportSize = it }
-                    .graphicsLayer { alpha = pageLayerAlpha },
-                userScrollEnabled = interactive && !zoom.isZoomed,
-                beyondViewportPageCount = 1,
-                key = { photos[it].id },
-            ) { page ->
-                val photo = photos[page]
-                val state = imageStates[photo.id]
-                val intrinsic = viewerImageSize(state, photo).let {
-                    if (it.width > 0 && it.height > 0) it else viewportSize
-                }
-                ViewerPage(
-                    photo = photo,
-                    page = page,
-                    pagerState = pagerState,
-                    zoom = zoom,
-                    viewportSize = viewportSize,
-                    imageState = state,
-                    imageSize = intrinsic,
-                    onRetry = ::loadImage,
-                    interactive = interactive,
-                    immersive = immersive,
-                )
+                .onSizeChanged { viewportSize = it }
+                .graphicsLayer { alpha = pageLayerAlpha },
+            userScrollEnabled = interactive && !zoom.isZoomed,
+            beyondViewportPageCount = 1,
+            key = { photos[it].id },
+        ) { page ->
+            val photo = photos[page]
+            val state = imageStates[photo.id]
+            val intrinsic = viewerImageSize(state, photo).let {
+                if (it.width > 0 && it.height > 0) it else viewportSize
             }
+            ViewerPage(
+                photo = photo,
+                page = page,
+                pagerState = pagerState,
+                zoom = zoom,
+                viewportSize = viewportSize,
+                imageState = state,
+                imageSize = intrinsic,
+                onRetry = ::loadImage,
+                interactive = interactive,
+                immersive = immersive,
+            )
+        }
+
+        // hero 层画在 UI 层下面：飞行中的照片不会盖住悬浮工具栏 / 蒙层。
+        // hero 进场：缩略图矩形 → 整屏 fit 照片矩形（crop 覆盖 → fit 完整显示，连续矩阵插值）。
+        if (
+            !enterDone && animations && startSource != null &&
+            startState is ViewerImageState.Ready && enterTargetRect != null
+        ) {
+            HeroPhotoLayer(
+                image = startState.image,
+                imageWidth = startState.width,
+                imageHeight = startState.height,
+                from = startSource,
+                to = enterTargetRect,
+                fromCornerPx = request.sourceCornerPx,
+                toCornerPx = 0f,
+                progress = enterProgress.value,
+            )
+        }
+
+        // hero 退场：当前正在看的这张 → 它的缩略图（相册会自动把该缩略图滚到视口内）。
+        if (closingState.value && closingImage != null && closingFrom != null && closingTo != null) {
+            HeroPhotoLayer(
+                image = closingImage.image,
+                imageWidth = closingImage.width,
+                imageHeight = closingImage.height,
+                from = closingFrom,
+                to = closingTo,
+                fromCornerPx = 0f,
+                toCornerPx = request.sourceCornerPx,
+                progress = closeProgress.value,
+            )
         }
 
         if (showChrome) {
+            // 顶部悬浮层：主题色渐变蒙层 + 工具栏，盖在照片上面一层（不占照片布局）。
+            // 顶部保持主题底色（状态栏图标可读），向下淡出，像参考图那样让照片从 UI 下方透出来。
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(with(density) { safeStatusTopPx.toDp() } + TOP_BAR_HEIGHT + TOP_SCRIM_EXTRA)
+                    .graphicsLayer { alpha = chromeAlpha }
+                    .background(
+                        Brush.verticalGradient(
+                            0f to themeBackground,
+                            0.45f to themeBackground,
+                            0.72f to themeBackground.copy(alpha = 0.62f),
+                            1f to themeBackground.copy(alpha = 0f),
+                        )
+                    ),
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -708,6 +744,24 @@ fun PhotoViewerOverlay(
             }
 
             val currentPhoto = photos[pagerState.currentPage.coerceIn(0, photos.lastIndex)]
+            // 底部悬浮层：渐变托底 + 日期；照片延伸到最底也不会糊掉日期文字。
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(
+                        with(density) { safeNavBottomPx.toDp() } + DATE_AREA_HEIGHT + BOTTOM_SCRIM_EXTRA,
+                    )
+                    .graphicsLayer { alpha = chromeAlpha }
+                    .background(
+                        Brush.verticalGradient(
+                            0f to themeBackground.copy(alpha = 0f),
+                            0.32f to themeBackground.copy(alpha = 0.45f),
+                            0.58f to themeBackground.copy(alpha = 0.92f),
+                            1f to themeBackground,
+                        )
+                    ),
+            )
             Text(
                 text = viewerDate.format(time.localDate(currentPhoto.timestamp)),
                 color = MaterialTheme.colorScheme.onBackground,
@@ -719,37 +773,6 @@ fun PhotoViewerOverlay(
                         bottom = with(density) { safeNavBottomPx.toDp() } + 24.dp,
                     )
                     .graphicsLayer { alpha = chromeAlpha },
-            )
-        }
-
-        // hero 进场：缩略图矩形 → 常规态照片矩形（crop 覆盖 → fit 完整显示，连续矩阵插值）。
-        if (
-            !enterDone && animations && startSource != null &&
-            startState is ViewerImageState.Ready && enterTargetRect != null
-        ) {
-            HeroPhotoLayer(
-                image = startState.image,
-                imageWidth = startState.width,
-                imageHeight = startState.height,
-                from = startSource,
-                to = enterTargetRect,
-                fromCornerPx = request.sourceCornerPx,
-                toCornerPx = 0f,
-                progress = enterProgress.value,
-            )
-        }
-
-        // hero 退场：当前正在看的这张 → 它的缩略图（相册会自动把该缩略图滚到视口内）。
-        if (closingState.value && closingImage != null && closingFrom != null && closingTo != null) {
-            HeroPhotoLayer(
-                image = closingImage.image,
-                imageWidth = closingImage.width,
-                imageHeight = closingImage.height,
-                from = closingFrom,
-                to = closingTo,
-                fromCornerPx = 0f,
-                toCornerPx = request.sourceCornerPx,
-                progress = closeProgress.value,
             )
         }
     }
