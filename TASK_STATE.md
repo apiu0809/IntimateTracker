@@ -1,12 +1,12 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照：2026-12-18 · **v2.1.1**（versionCode 74，DB v8；已构建、模拟器验证，待 push / tag / GitHub Release）；上一发布 **v2.1.0**（versionCode 73，DB v8，2026-12-18）。
+> 快照：2026-12-18 · **v2.1.1**（versionCode 74，DB v8；已发布）；上一发布 **v2.1.0**（versionCode 73，DB v8，2026-12-18）。
 > 用途：接手/继续开发时的最短上下文。先读 [`README.md`](README.md)、[`GLOSSARY.md`](GLOSSARY.md) 与 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
 ## 1. 当前状态
 
 - **v2.1.0（versionCode 73，DB v8，2026-12-18；已发布）**：相册查看器与四档双指网格（v2.1.1 起查看器改为整屏照片视口 + 悬浮 UI）；更早的 v2.0.0（versionCode 72）为架构改造汇总版（历史真相 / 统一和谁选择与统计报告 / 本地时间 / 记录编辑器 / 备份媒体清单），旧库与旧备份不兼容。变更明细见 [`CHANGELOG.md`](CHANGELOG.md) 2.1.0 / 2.0.0 节；发布产物见 §6。
-- **当前版本：v2.1.1（versionCode 74，DB v8，2026-12-18；已构建、模拟器验证，待 push / tag / GitHub Release）——查看器切换抖动修复**：
+- **当前版本：v2.1.1（versionCode 74，DB v8，2026-12-18；已发布）——查看器切换抖动修复**：
   - **查看器**：`ui/component/PhotoViewer.kt` 是 AppNav 持有的同窗口全屏浮层（`PhotoViewerRequest` / `PhotoViewerOverlay`）。照片视口**两种状态都固定整屏 `Fit`**（不按 UI 留白重排）；常规态 / 沉浸态共用同一照片矩形与缩放，单击只切背景色与悬浮 UI，**不 re-fit、不位移**（修复切换抖动，两种状态一样贴边）。常规态 = 顶部主题色**渐变蒙层**（状态栏下 60dp 工具栏对齐 `ScreenScaffold`，向下 44dp 淡出）+ 底部**渐变托底** + 日期（安全区 + 24dp），都悬浮在照片上面一层、不占照片布局；hero 层在 UI 层下面。单击约 300ms 确认后进纯黑沉浸态（App UI + 状态栏 + 手势条全隐藏，照片位置不变；再单击恢复；首次进入会弹一次 Android 标准全屏提示）；系统返回任何状态都直接关闭并回原页面原位置。双击命中区：常规态 = 顶栏下沿..日期区上沿，沉浸态 = 整屏。
   - **手势**：双击 1×↔2×（点击处锚点；**任意放大态双击一律回 1×**）；双指 1–6×（焦点锚点）；放大后单指平移按图片实际显示区域限位；拖到边缘继续拖 72dp 翻到相邻图（新图复位 1×）；1× 横滑翻页带轻量视差 / 淡入；切页复位缩放、显隐状态保持；放大时单击照常显隐 UI、不改缩放。数学全在 `domain/PhotoZoom.kt`。
   - **日期 / 加载 / hero**：底部日期统一取**记录日期**（相册与记录详情两入口一致，`ViewerPhoto.timestamp` = record timestamp）；查看器自解码（最长边 ≤3072）+ 占位 + 淡入 + 失败「照片无法加载 / 重试」+ 当前页 ±1 预取；hero 两处入口都做（缩略图矩形 ↔ 整屏 `Fit` 照片矩形，crop→fit 矩阵插值、圆角过渡；hero 画在悬浮 UI 层下面；相册关闭时若当前缩略图不在视口，先滚到当前张再飞回）。
@@ -136,7 +136,7 @@ $env:ANDROID_SERIAL = "emulator-5554"
 | 模拟器 | 需 `-PwithX86`；release/debug 签名冲突见上。运行仪器测试前确认 `ANDROID_SERIAL=emulator-5554`。 |
 | 真机 | release 签名包存在时 debug 测试包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`；不要为跑测试卸载真机应用。 |
 | 生物识别 | 成功路径无 instrumentation 覆盖；v2.0.0 已在真机 24129PN74C 指纹手测通过，后续版本仍需真机手测。 |
-| 发版 | v2.1.0 已发布（tag `v2.1.0`、Release 与 APK 资产已上传）；v2.1.1 的 `versionCode 74` / `versionName 2.1.1`、`CHANGELOG.md` 2.1.1、release APK、模拟器验收已完成，待 push / tag / GitHub Release。 |
+| 发版 | v2.1.1 已发布（tag `v2.1.1`、Release 与 APK 资产已上传）；下次发版重复「改版本号 → CHANGELOG → 验证 → commit/tag/push → publish」流程。 |
 | 相册查看器 / 网格 | 查看器是 AppNav 同窗口浮层（不是 Dialog）：系统栏 / hero / 返回依赖它；照片视口两种状态固定整屏 `Fit`、不要按 UI inset 重排；常规态顶栏 / 日期的渐变蒙层是悬浮层，hero 在 UI 层下；缩放数学走 `PhotoZoom`、四档与标题走 `AlbumTimeline`；档位存 `HistoryViewModel`（本次运行内保持，重启回默认 4 列）；首次进入沉浸会弹一次 Android 标准全屏提示「知道了」（系统行为）。 |
 
 ## 6. 待办 / 后续
@@ -159,7 +159,7 @@ $env:ANDROID_SERIAL = "emulator-5554"
 - [x] 发布 v2.1.0：commit `6aafdeb`、tag `v2.1.0`（`94821ea`）、`git push` 与 GitHub Release 已完成：https://github.com/apiu0809/IntimateTracker/releases/tag/v2.1.0（资产 `IntimateTracker-v2.1.0-arm64-v8a.apk`，3,804,893 B，SHA-256 `95fdc38f...`；GitHub digest 与本地一致）。
 - [x] 查看器切换抖动修复（2026-12-18，v2.1.1）：照片常规 / 沉浸共用整屏 `Fit` 视口（切换不 re-fit）；常规态顶栏 / 日期改悬浮渐变蒙层，hero 移到 UI 层下；双击命中区随沉浸态；9:16 测试图逐像素对齐 + 20fps 录屏中部帧差 0；CHANGELOG / README / ARCHITECTURE / TASK_STATE 同步。
 - [x] 发布产物（v2.1.1）：`releases/IntimateTracker-v2.1.1-arm64-v8a.apk`（3,805,437 B；SHA-256 `67042740315d4366a3857e4d6c6a8bb6f1abc15345d23a6f365068ac07611a8c`；签名证书 SHA-256 `385b127e...`，与 v1.x / v2.0.0 / v2.1.0 同证书）；x86_64 release 已装模拟器冒烟（冷启动、历史 → 相册空态、版本 2.1.1、内嵌更新日志 2.1.0 / 2.1.1）。
-- [ ] 发布 v2.1.1：`git commit` / `git tag -a v2.1.1` / `git push` / `tools\publish_release.ps1 -Version v2.1.1`。
+- [x] 发布 v2.1.1：commit `654f2a2`、tag `v2.1.1`（`a7f9307`）、`git push` 与 GitHub Release 已完成：https://github.com/apiu0809/IntimateTracker/releases/tag/v2.1.1（资产 `IntimateTracker-v2.1.1-arm64-v8a.apk`，3,805,437 B，SHA-256 `67042740...`；GitHub digest 与本地一致）。
 
 ## 7. 文档维护
 
