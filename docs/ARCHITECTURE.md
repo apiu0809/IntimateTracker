@@ -122,10 +122,20 @@ com.mysecret.intimatetracker
 
 ### 4.3 历史
 
-- 左滑「活动 / 相册」：活动按月 → 日分组；相册 3 列网格 + 大图预览/删除。
+- 左滑「活动 / 相册」：活动按月 → 日分组；相册为四档双指网格（见 §4.4），点开为全屏查看器（两处入口共用）；记录详情页可删除单张照片。
 - 筛选：开始/结束日期 + 和谁（`WhoSelection`，与日历 / 统计共用 5 色槽位模型）；筛选按钮带已选数量角标（日期范围算 1 项 + 和谁已选数）；起止冲突自动清另一端；活动与相册共用同一筛选结果。底部面板同时展示共享的 5 色参考块与「已选 X/5」。
-- 日期分组、相册按月分组与两个日期选择器的 UTC 桥接统一消费 `LocalTime`（`localDate` / `localMonth` / `dateToPickerMillis` / `pickerMillisToDate`）。
+- 日期分组、相册分组（日 / 月 / 年）与两个日期选择器的 UTC 桥接统一消费 `LocalTime`（`localDate` / `localMonth` / `dateToPickerMillis` / `pickerMillisToDate`）；查看器底部日期统一用关联记录的日期（不用 `photo.created_at`）。
 - 记录行 / 详情 / 日历的字典名字走历史真相规则（§3 不变量 5）：直接使用关联 `label`，只显示名字、不加「（已删除）」；彻底删除后重建的同名旧项与新项在统计里合并。
+
+### 4.4 相册查看器与四档网格
+
+- **查看器**：`ui/component/PhotoViewer.kt` 的 `PhotoViewerOverlay` 由 `ui/navigation/AppNav.kt` 持有并渲染（`PhotoViewerRequest`；相册 / 记录详情两处入口构造请求）。**同窗口全屏浮层，不是 Dialog**：常规态 = 主题背景 + 状态栏下 60dp 工具栏（对齐 `ScreenScaffold`）+ 全宽无圆角照片（工具栏与底部日期之间）+ 底部日期（避开手势条）；单击 ≈300ms（与双击消歧）后进纯黑沉浸态：隐藏 App UI + `statusBars` + `navigationBars`，照片视口重限位为整屏；再单击恢复。返回在任何状态直接关闭，不先退出沉浸。切回常规态时系统栏图标明暗由 `LocalAppDarkTheme` 恢复。
+- **缩放 / 翻页数学**（`domain/PhotoZoom.kt`）：1× 为 `ContentScale.Fit`；`fitRect` 给出适配矩形；`transformByZoom` 以双指焦点锚定并叠加质心位移；`pan` 按「缩放后图片不露出视口」夹紧并返回越界量（负 X = 想翻下一张）；`doubleTapTarget`：>1.01× 一律回 1×，否则 2× 以点击处为锚点；`MAX_SCALE = 6f`。查看器手势：双指 / 放大后的平移在 `awaitEachGesture` 内按上式计算；单指 1× 不消费（交给 `HorizontalPager`）；放大后到边续拉累计 72dp 触发 `animateScrollToPage` 并复位 1×；切页落定复位缩放、显隐状态跨页保持；1× 翻页带轻微缩放 / 透明度视差。
+- **图片加载**：查看器不用 Coil 渲染页，自解码（最长边 ≤3072，`ViewerImageDecoder`）并缓存当前页 ±1；占位按 `ViewerPhoto.width/height` 比例 + 淡入；失败显示「照片无法加载 / 重试」（`ViewerImageState`）。`ViewerPhoto.timestamp` 必须是**记录时间戳**（两入口统一）。
+- **hero**：`HeroPhotoLayer` 在根坐标里把缩略图 `sourceBounds` 矩形（相册 0 圆角 / 记录详情 26dp）连续过渡到常规态照片矩形：位置线性插值、图片矩阵从 cover 到 fit 线性插值、圆角过渡；`PhotoViewerRequest.sourceBounds(id)` 读取当前缩略图 bounds；`onPageSettled` 通知相册把当前张滚到可见（相册用 `scrollToItem(targetIndex, …)` 居中）；`onDismissed` 清理定位目标。
+- **四档网格**：`domain/AlbumTimeline.kt` 定义 `AlbumZoomLevel`（`DAY_4` 默认 / `DAY_5` / `MONTH_8` / `YEAR_16`；`gapDp` 2/2/1/0.75）、`AlbumZoom`（连续进度 0..3 ↔ 列数 4→5→8→16、间距、分组阈值 1.5/2.5、`snapProgress` / `snapLevel`）与 `AlbumTimeline.sections`（按 `LocalTime` 本地日期分组；照片按记录时间戳倒序、稳定排序；key 为 `day-…` / `month-…` / `year-…`；标题：今天 / 昨天 / `M月d日 EEEE`（跨年带年）/ `yyyy年M月` / `yyyy年`，无后缀）。`HistoryViewModel.albumZoomLevel` 存当前档位（本次运行内保持；ViewModel 重建回默认）。
+- **`ui/history/AlbumGrid.kt`**：连续进度 `progress`；捏合时 `columns = AlbumZoom.columnsForProgress`、`gapDp`、`grouping` 实时重算 → `AlbumTimeline.sections` 重建 → `LazyVerticalGrid`（`stickyHeader` 吸顶标题 + `items`，key `p:<id>` / `h:<section>`）；`PointerEventPass.Initial` 的 `awaitEachGesture` 识别双指捏合：第二指落下后按 `-ln(zoom)×1.9` 累加进度（clamp 0..3），松手 `snapProgress` + 240ms tween 吸附并回写 `onLevelChange`；`pinching` 期间消费多指事件、禁用父 `HorizontalPager` 的 `userScrollEnabled` 与 `animateItem`；锚点 = 首帧双指质心下的照片（落在标题 / 缝隙取最近），换档时保持视口位置；只有 `scrollTargetPhotoId`（查看器翻页落定）指向的照片不在视口时才滚到居中。缩略图 `AsyncImage` 1:1 `Crop`、按压反馈、占位淡入、`animateItem`。
+- 相册 / 查看器不触碰 DB、备份、筛选口径与活动 tab。
 
 ## 5. 统计
 
@@ -210,7 +220,7 @@ com.mysecret.intimatetracker
 
 ## 9. 测试与验证
 
-- JVM 单测：`app/src/test/`，覆盖历史真相纯规则（`HistoryTruthRulesTest`）、和谁选择纯规则（`WhoSelectionTest`）、本地时间 module（`LocalTimeTest`：epoch ↔ 本地日期、DST 日/月边界、6 种期间与固定时钟、DatePicker 桥接）、记录编辑器 module（`RecordEditorTest`：字段目录 / 可见性 ≥2 / 表单 ↔ 草稿 / 图标推导 / 幽灵项）、媒体清单 module（`MediaManifestTest`：路径守卫 / 在册 / 本地可用 / 缺失 / 待上传 / 清理候选；`MediaLedgerTest`：清单组装 / 上传索引 / 恢复与补图后重建索引 / 旧快照引用保护 / reader 失败中止）、记录时刻 UI 格式化（`RecordTimeFormatTest`）、统计报告（`StatsReportTest`）、节奏算法、图标规则、筛选口径、中文日历、字典名称归一化（`DictionaryNamesTest`）、默认项数量/名称、备份归档/加密/保留、设置白名单、主题取色、WebDAV URL 等。
+- JVM 单测：`app/src/test/`，覆盖历史真相纯规则（`HistoryTruthRulesTest`）、和谁选择纯规则（`WhoSelectionTest`）、本地时间 module（`LocalTimeTest`：epoch ↔ 本地日期、DST 日/月边界、6 种期间与固定时钟、DatePicker 桥接）、记录编辑器 module（`RecordEditorTest`：字段目录 / 可见性 ≥2 / 表单 ↔ 草稿 / 图标推导 / 幽灵项）、媒体清单 module（`MediaManifestTest`：路径守卫 / 在册 / 本地可用 / 缺失 / 待上传 / 清理候选；`MediaLedgerTest`：清单组装 / 上传索引 / 恢复与补图后重建索引 / 旧快照引用保护 / reader 失败中止）、相册时间线与四档映射（`AlbumTimelineTest`）、查看器缩放 / 双击 / 平移数学（`PhotoZoomTest`）、记录时刻 UI 格式化（`RecordTimeFormatTest`）、统计报告（`StatsReportTest`）、节奏算法、图标规则、筛选口径、中文日历、字典名称归一化（`DictionaryNamesTest`）、默认项数量/名称、备份归档/加密/保留、设置白名单、主题取色、WebDAV URL 等。
 - 仪器测试：`app/src/androidTest/`，覆盖 Room 基线（无迁移链、无 `is_solo`）、历史真相写入 / 改名同步 / 标记 / 幽灵项（`HistoryTruthModuleTest`）、字典/记录仓库与编辑器冲突交互（`DictionaryViewModelTest`）、设置可见性规则与并发隐藏（`SettingsRepositoryTest`）、统计黄金用例（多选 / 一个人+伴侣 / 已删 / 已归档 / 同名合并）、清空、备份流程（当前基线恢复 / 旧版本拒绝 / 不补默认项 / 索引丢失补传 / 清理 fail-closed 与旧快照引用保护 / 部分补图失败 / 加密媒体补图 / 导出只含在册照片 / 固定时钟命名）、照片仓库（固定时钟本地月份目录与软删时间）、筛选、WebDAV 客户端。
 - 每次改动至少运行：
 

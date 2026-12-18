@@ -1,11 +1,17 @@
 # TASK_STATE — Intimate Tracker
 
-> 快照：2026-12-15 · **v2.0.0**（versionCode 72，DB v8；已发布）；上一发布 **v1.16.0**（versionCode 71，DB v7，2026-12-15）。
+> 快照：2026-12-18 · **v2.1.0**（versionCode 73，DB v8；已构建、模拟器验证，待 push / tag / GitHub Release）；上一发布 **v2.0.0**（versionCode 72，DB v8，2026-12-15）。
 > 用途：接手/继续开发时的最短上下文。先读 [`README.md`](README.md)、[`GLOSSARY.md`](GLOSSARY.md) 与 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
 ## 1. 当前状态
 
-- **当前版本：v2.0.0（DB v8，versionCode 72）**：架构改造汇总版——历史真相 / 统一和谁选择与统计报告 / 本地时间与时钟 seam / 记录编辑器 / 备份媒体清单与备份媒体时间；旧库与旧备份不兼容（清数据或重装）。变更明细见 [`CHANGELOG.md`](CHANGELOG.md) 2.0.0 节；发布产物与验证见 §6。
+- **上一发布：v2.0.0（DB v8，versionCode 72）**：架构改造汇总版——历史真相 / 统一和谁选择与统计报告 / 本地时间与时钟 seam / 记录编辑器 / 备份媒体清单与备份媒体时间；旧库与旧备份不兼容（清数据或重装）。变更明细见 [`CHANGELOG.md`](CHANGELOG.md) 2.0.0 节；发布产物与验证见 §6。
+- **当前版本：v2.1.0（versionCode 73，DB v8，2026-12-18；已构建、模拟器验证，待 push / tag / GitHub Release）——相册查看器与四档双指网格**：
+  - **查看器**：`ui/component/PhotoViewer.kt` 从 `Dialog` 改为 AppNav 持有的同窗口全屏浮层（`PhotoViewerRequest` / `PhotoViewerOverlay`）。常规态 = 主题背景（状态栏同底色、60dp 工具栏对齐 `ScreenScaffold`、全宽无圆角照片在工具栏与日期之间、底部日期避开手势条）；单击约 300ms 确认后进纯黑沉浸态（App UI + 状态栏 + 手势条全隐藏，再单击恢复；首次进入会弹一次 Android 标准全屏提示）；系统返回任何状态都直接关闭并回原页面原位置。
+  - **手势**：双击 1×↔2×（点击处锚点；**任意放大态双击一律回 1×**）；双指 1–6×（焦点锚点）；放大后单指平移按图片实际显示区域限位；拖到边缘继续拖 72dp 翻到相邻图（新图复位 1×）；1× 横滑翻页带轻量视差 / 淡入；切页复位缩放、显隐状态保持；放大时单击照常显隐 UI、不改缩放。数学全在 `domain/PhotoZoom.kt`。
+  - **日期 / 加载 / hero**：底部日期统一取**记录日期**（相册与记录详情两入口一致，`ViewerPhoto.timestamp` = record timestamp）；查看器自解码（最长边 ≤3072）+ 占位 + 淡入 + 失败「照片无法加载 / 重试」+ 当前页 ±1 预取；hero 两处入口都做（缩略图矩形 ↔ 常规态照片矩形，crop→fit 矩阵插值、圆角过渡；相册关闭时若当前缩略图不在视口，先滚到当前张再飞回）。
+  - **网格**：`ui/history/AlbumGrid.kt` + `domain/AlbumTimeline.kt` 四档——日视图 4 列（默认）→ 日视图 5 列 → 月视图 8 列 → 年视图 16 列；跟手连续捏合（列数 / 间距连续变化、分组标题实时切换）+ 松手弹簧吸附 + 以捏合处照片为锚点（落在标题 / 缝隙时取最近一张）且换档时保持视口位置；分组标题：今天 / 昨天 / `M月d日 EEEE`（跨年 `yyyy年M月d日 EEEE`）/ `yyyy年M月` / `yyyy年`，四档全部吸顶；视觉照参考图（满宽、无外边距、无圆角、1:1、缝 2/2/1/0.75dp）；缩略图按压反馈、占位 + 淡入、筛选 / 数据变化 `animateItem`；档位存 `HistoryViewModel.albumZoomLevel`（**本次运行内保持**；重启回默认 4 列）。
+  - **测试**：`AlbumTimelineTest` 34 + `PhotoZoomTest` 42；JVM **304/304**（26 suites）；仪器 **142/142**；`assembleDebug`、`assembleRelease`（R8）、`lintDebug`（0 errors / 39 warnings）通过；模拟器（Pixel_10_Pro，Android 17，x86_64）逐项录屏验收：四档捏合 / 锚点 / 档位保持 / 年视图打开、双击 2× 与回 1×、双指到 5×、放大时单击显隐、放大平移 + 边缘续拉翻页、1× 翻页、hero 开（相册 / 记录详情）/ 关 / 翻 10 页后自动滚回当前张、沉浸态返回、加载占位 / 坏图重试、浅色与深色主题。未改 DB / 备份 / 活动 tab；临时手势驱动（UiGestureDriver）仅用于验收，已移除；验收留档在 `captures/album-refresh/`（不入库）。
 - **数据库基线**：`APP_DB_VERSION = 8`；只导出 `app/schemas/.../8.json`。v1→v7 迁移链、`MigrationTest` 与旧 schema 已删除。旧安装（DB v7 及更早）不迁移，必须清除应用数据或重装；旧备份不再恢复。见 [ADR-0001](docs/adr/0001-fresh-install-baseline.md)。
 - **历史真相 module 已落地**（[ADR-0002](docs/adr/0002-history-truth-label-authority.md)）：
   - `domain/HistoryTruth.kt`：纯规则（`resolveLinkLabels` / `partnerDisplayName` / `partnerFilterLabel` / `partnerNamesFromCsv`）与类型。
@@ -60,6 +66,7 @@
 13. **本地时间**：epoch ↔ 本地日期、日 / 月 / 自订范围、统计期间 / 上一区间与 DatePicker UTC 桥接只由 `LocalTime` module 定义；日终按本地次日 00:00 - 1ms（跨 DST 正确）；自订上一区间按相同本地日数；各展示面不直接读 `LocalDate.now()` / `ZoneId.systemDefault()` 做记录时间换算，格式化留在 UI。
 14. **记录编辑器**：14 字段目录 / 顺序 / 设置键只由 `domain/RecordEditor.kt` 的 `FormField` 定义；中文标签与卡片图标只在 `ui/record/RecordFieldUi.kt` 定义一次（表单 / 简化输入 / 详情共用）；草稿状态、可见性（≥2）、幽灵项合并、图标推导、照片上限、`RecordForm` ↔ `RecordDraft` 转换只由 `RecordEditor` 定义；页面与 ViewModel 只做 adapter，不再手写字段清单或标签。
 15. **媒体清单**：照片在册 / 本地可用 / 已上传 / 缺失 / 待上传 / 被快照引用只由 `MediaManifest` + `MediaLedger` 定义；上传 / 对账 / 补图 / 清理 / 导出 / 快照计数不再各自过滤 `photoDao` 或自拼路径规则；清理引用 = 当前在册 ∪ 全部快照在册且 fail-closed（任一快照不可读 / 无快照 / 加密缺口令即中止；引用并集为空 = 远端全部视为孤儿）；补图只把本次成功写回的文件记入索引、无缺图不动索引；恢复用 `localIndex` 重建索引；非法 DB 路径与非法远端候选一律忽略；写状态文件只在 `BackupManager` 互斥区内。
+16. **相册查看器 / 四档网格**：缩放 / 双击 / 平移 / 翻页阈值数学只在 `domain/PhotoZoom.kt`；四档进度 ↔ 列数 / 间距 / 分组、分组标题与分组 key 只在 `domain/AlbumTimeline.kt`；查看器是 AppNav 同窗口浮层（**不要改回 Dialog**，系统栏显隐 / hero / 返回依赖同窗口）；底部日期统一用**记录日期**；相册档位只存 `HistoryViewModel.albumZoomLevel`（本次运行内保持）；`PhotoViewerRequest.onPageSettled / onDismissed` 负责相册当前缩略图定位与清理。
 
 ## 3. 代码地图（改哪里）
 
@@ -75,6 +82,9 @@
 | 统计范围加载 | `data/db/StatsDao.kt`、`data/repo/StatsRepository.kt` |
 | 本地时间 / 期间窗口 / 时钟 seam | `domain/LocalTime.kt`、`di/TimeModule.kt` |
 | 记录时刻 UI 格式化 | `ui/component/RecordTimeFormat.kt` |
+| 相册查看器（主题常规态 / 纯黑沉浸 / 缩放 / hero / 加载失败） | `ui/component/PhotoViewer.kt`、`domain/PhotoZoom.kt`、`ui/theme/Theme.kt`（`LocalAppDarkTheme`） |
+| 相册四档网格（捏合 / 分组标题 / 锚点 / 档位） | `ui/history/AlbumGrid.kt`、`domain/AlbumTimeline.kt`、`ui/history/HistoryViewModel.kt` |
+| 查看器浮层宿主 / 两入口 | `ui/navigation/AppNav.kt`、`ui/history/HistoryScreen.kt`、`ui/record/RecordDetailScreen.kt` |
 | 记录字段目录 / 草稿 / 可见性 / 图标 / 幽灵项 / 表单 ↔ 草稿 | `domain/RecordEditor.kt`、`ui/record/RecordFieldUi.kt` |
 | 记录表单 / 详情渲染 | `ui/record/AddRecordScreen.kt`、`RecordDetailScreen.kt`、`AddRecordViewModel.kt` |
 | 记录保存 / 读取 / 详情 | `data/repo/RecordRepository.kt`、`ui/record/RecordDetailViewModel.kt` |
@@ -105,7 +115,7 @@ $env:ANDROID_SERIAL = "emulator-5554"
 .\gradlew.bat connectedDebugAndroidTest -PwithX86 --console=plain
 ```
 
-- 本次结果：JVM 228/228（24 suites）、仪器 142/142（模拟器）、`assembleDebug`、`lintDebug` 通过（0 errors / 39 warnings）。
+- 本次结果（2026-12-18，v2.1.0 相册优化）：JVM **304/304**（26 suites）、仪器 **142/142**（`connectedDebugAndroidTest -PwithX86`，Pixel_10_Pro Android 17 x86_64）、`assembleDebug`、`assembleRelease -PwithX86`（R8）、`lintDebug`（0 errors / 39 warnings，与基线一致）；x86_64 release 已装模拟器冒烟（冷启动、历史 → 相册空态、版本 2.1.0、内嵌更新日志 2.1.0）。
 - 模拟器如果装过 release 签名包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`：先 `adb -s emulator-5554 uninstall com.mysecret.intimatetracker`；**不要卸载真机 24129PN74C 上的 release 包**（会清数据）。
 - 后续重新引入 schema 迁移时：必须补 `MigrationTest`、导出新 schema，并跑旧基线覆盖安装验证。
 
@@ -126,7 +136,8 @@ $env:ANDROID_SERIAL = "emulator-5554"
 | 模拟器 | 需 `-PwithX86`；release/debug 签名冲突见上。运行仪器测试前确认 `ANDROID_SERIAL=emulator-5554`。 |
 | 真机 | release 签名包存在时 debug 测试包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`；不要为跑测试卸载真机应用。 |
 | 生物识别 | 成功路径无 instrumentation 覆盖；v2.0.0 已在真机 24129PN74C 指纹手测通过，后续版本仍需真机手测。 |
-| 发版 | v2.0.0 已发布（tag `v2.0.0`、Release 与 APK 资产已上传）；下次发版重复「改版本号 → CHANGELOG → 验证 → commit/tag/push → publish」流程。 |
+| 发版 | v2.1.0 的 `versionCode 73` / `versionName 2.1.0`、`CHANGELOG.md` 2.1.0 节、release APK、模拟器验收已完成；待用户指示后 `tag` / `push` / GitHub Release（完成后再把本行与 §6 改为已发布）。 |
+| 相册查看器 / 网格 | 查看器是 AppNav 同窗口浮层（不是 Dialog）：系统栏 / hero / 返回依赖它；缩放数学走 `PhotoZoom`、四档与标题走 `AlbumTimeline`，不要在页面里重写；档位存 `HistoryViewModel`（本次运行内保持，重启回默认 4 列）；首次进入沉浸会弹一次 Android 标准全屏提示「知道了」（系统行为）。 |
 
 ## 6. 待办 / 后续
 
@@ -143,10 +154,13 @@ $env:ANDROID_SERIAL = "emulator-5554"
 - [x] 发布产物：`releases/IntimateTracker-v2.0.0-arm64-v8a.apk`（3,753,017 B；SHA-256 `19E72F98ED3A92FA02348EECC077203C9C2CCE2504C2FDC756B56D81CC5156EC`；签名证书 SHA-256 `385b127e...`，与 v1.x 同证书）；最终 APK 已装真机验证冷启动、版本 2.0.0 与 About → 更新日志 2.0.0；真机保持全新安装状态。
 - [x] 发布 v2.0.0：commit `cfc024f`、tag `v2.0.0`（`cb21447`）、`git push` 与 GitHub Release 已完成：https://github.com/apiu0809/IntimateTracker/releases/tag/v2.0.0（资产 `IntimateTracker-v2.0.0-arm64-v8a.apk`，3,753,017 B，SHA-256 `19E72F98...`）。
 - [x] 生物识别成功路径真机验证（v2.0.0，24129PN74C，指纹触摸后成功解锁进入主界面）。
+- [x] 相册优化（2026-12-18，v2.1.0）：同窗口全屏查看器（主题常规态 / 纯黑真沉浸 / 双击 2× / 双指 1–6× / 放大平移 + 边缘续拉 / 加载占位与重试 / hero 两入口）+ 四档双指网格（日 4 默认 / 日 5 / 月 8 / 年 16，分组标题吸顶、锚点、本次运行内档位保持、按压 / 占位淡入 / animateItem）；模型单测 +76；模拟器录屏验收（见 §1）；`CHANGELOG.md` 2.1.0、README / ARCHITECTURE / TASK_STATE 已同步。
+- [x] 发布产物：`releases/IntimateTracker-v2.1.0-arm64-v8a.apk`（3,804,893 B；SHA-256 `95fdc38f677afe1494f15f817fd7bfa2e9c0e7f3d7d925f93332e048be9a0fb0`；签名证书 SHA-256 `385b127e...`，与 v1.x / v2.0.0 同证书）；x86_64 release 已装模拟器冒烟（冷启动 / 历史→相册空态 / 版本 2.1.0 / 更新日志 2.1.0）。
+- [ ] 发布 v2.1.0：`git commit` / `git tag -a v2.1.0` / `git push` / `tools\publish_release.ps1 -Version v2.1.0`（**等用户明确指示**；本地 release APK 与验证已完成）。
 
 ## 7. 文档维护
 
-- 历史真相 / label / 和谁选择 / 统计口径 / 记录编辑器 / 备份媒体：`ARCHITECTURE.md`、`README.md`、`GLOSSARY.md`、`TASK_STATE.md`、`docs/备份重构-实现说明.md`。
+- 历史真相 / label / 和谁选择 / 统计口径 / 记录编辑器 / 备份媒体 / 相册查看器与四档网格：`ARCHITECTURE.md`（§4.4）、`README.md`、`GLOSSARY.md`、`TASK_STATE.md`、`docs/备份重构-实现说明.md`。
 - 不可逆决策：`docs/adr/`；新增 / 推翻 ADR 必须显式记录（0003 和谁选择 / 统计报告；0004 本地时间 / 时钟 seam；0005 记录编辑器 module；0006 备份媒体清单 module 与时间口径）。
 - 数据库基线 / 后续迁移：`docs/DB_MIGRATION.md` + 导出 schema。
 - 每个发布版本：`CHANGELOG.md`；重大版本 / 架构转折：`docs/HISTORY.md`。
